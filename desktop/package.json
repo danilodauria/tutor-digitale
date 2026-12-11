@@ -20,6 +20,9 @@
     "electron": "^45.3.2",
     "electron-builder": "^26.18.0"
   },
+  "overrides": {
+    "tar": "^8.1.7"
+  },
   "build": {
     "appId": "it.danilodauria.tutordigitale",
     "productName": "Tutor Digitale",
