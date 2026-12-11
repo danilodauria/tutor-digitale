@@ -746,8 +746,35 @@
     const att = TD.db.attestati.filter(function (a) { return a.cliente === c.id; });
     body.innerHTML = '<div class="grid-2">' +
       '<section class="card"><h2>Liberatoria</h2><p>' + TD.statoLiberatoria(c) + '</p><div class="actions"><a class="btn btn-primary" href="#/liberatoria/' + c.id + '">' + I("doc") + "Apri liberatoria</a></div></section>" +
-      '<section class="card"><h2>Attestati</h2>' + (att.length ? '<ul class="list">' + att.map(function (a) { return "<li><span><strong>" + E(a.codice) + "</strong> · " + E(TD.dataIt(a.data)) + " · " + E(a.intestatario) + "</span></li>"; }).join("") + "</ul>" : '<p class="muted">Nessun attestato.</p>') + '<div class="actions"><a class="btn" href="#/attestato/' + c.id + '">' + I("award") + "Nuovo attestato</a>" + ((c.partecipanti || []).length > 1 ? '<a class="btn" href="#/attestati-gruppo/' + c.id + '">' + I("layers") + "Attestati del gruppo</a>" : "") + '</div></section>' +
+      '<section class="card"><h2>Attestati</h2>' + (att.length ? '<ul class="list">' + att.map(function (a) {
+        return "<li><span><strong>" + E(a.codice) + "</strong> · " + E(TD.dataIt(a.data)) + " · " + E(a.intestatario) +
+          (a.revocato ? ' <span class="pill ko">annullato</span>' + (a.revocato.nuovo ? ' <span class="muted text-small">sostituito da ' + E(a.revocato.nuovo) + "</span>" : "") : "") +
+          "</span>" + (a.revocato ? "" : '<button class="btn btn-sm" type="button" data-revoca="' + E(a.codice) + '">' + I("trash") + "Revoca o sostituisci</button>") + "</li>";
+      }).join("") + "</ul>" : '<p class="muted">Nessun attestato.</p>') + '<div class="actions"><a class="btn" href="#/attestato/' + c.id + '">' + I("award") + "Nuovo attestato</a>" + ((c.partecipanti || []).length > 1 ? '<a class="btn" href="#/attestati-gruppo/' + c.id + '">' + I("layers") + "Attestati del gruppo</a>" : "") +
+        (TD.revochePubbliche && TD.revochePubbliche().length ? '<button class="btn" type="button" id="revFile">' + I("download") + "Elenco revoche per il sito</button>" : "") + '</div>' +
+        (TD.revochePubbliche && TD.revochePubbliche().length ? '<p class="muted text-small">' + I("info") + ' Dopo un annullamento scarica <strong>revoche.json</strong>, mettilo in <code>verifica/revoche.json</code> e ripubblica il sito: la pagina di verifica dirà «annullato» e mostrerà il nuovo codice.</p>' : "") +
+        '</section>' +
       '<section class="card"><h2>Preventivi e ricevute</h2>' + (docs.length ? '<ul class="list">' + docs.map(function (d) { return '<li><a href="#/preventivo?doc=' + d.id + '"><span><strong>' + E(d.tipo === "ricevuta" ? "Ricevuta" : "Preventivo") + " " + E(d.numero) + "</strong> · " + E(TD.dataIt(d.data)) + " · " + TD.euro(d.totale) + "</span>" + I("arrow") + "</a></li>"; }).join("") + "</ul>" : '<p class="muted">Nessun documento.</p>') + '<div class="actions"><a class="btn" href="#/preventivo?cliente=' + c.id + '">' + I("euro") + "Nuovo documento</a></div></section>" +
     "</div>";
+    body.querySelectorAll("[data-revoca]").forEach(function (b) {
+      b.onclick = function () {
+        const a = TD.db.attestati.find(function (x) { return x.cliente === c.id && x.codice === b.getAttribute("data-revoca"); });
+        if (!a) return;
+        if (!TD.conferma("Annullare l'attestato " + a.codice + " di " + a.intestatario + "? La verifica del QR dirà «annullato».")) return;
+        const motivo = window.prompt("Motivo dell'annullamento (facoltativo):", "") || "";
+        if (TD.conferma("Vuoi emettere subito un attestato sostitutivo con un codice nuovo e gli stessi dati?")) {
+          TD.sostituisciAttestato(c, a, motivo).then(function (nuovo) {
+            TD.toast("Attestato " + a.codice + " annullato e sostituito da " + nuovo.codice + ".");
+            documenti(body, c);
+          }).catch(function () { TD.toast("Non riesco a creare l'attestato sostitutivo."); documenti(body, c); });
+        } else {
+          TD.revocaAttestato(a, motivo);
+          TD.toast("Attestato annullato. Scarica revoche.json per aggiornare la pagina di verifica.");
+          documenti(body, c);
+        }
+      };
+    });
+    const revFile = document.getElementById("revFile");
+    if (revFile) revFile.onclick = TD.scaricaRevoche;
   }
 })();

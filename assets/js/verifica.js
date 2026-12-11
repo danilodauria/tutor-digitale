@@ -31,9 +31,20 @@
       return;
     }
     const d = v.dati;
-    const [chiavi, registro] = await Promise.all([json("chiavi.json"), json("registro.json")]);
+    const [chiavi, registro, revoche] = await Promise.all([json("chiavi.json"), json("registro.json"), json("revoche.json?t=" + Date.now())]);
     const nota = ((chiavi && chiavi.chiavi) || []).find(function (k) { return k.chiave === v.chiave; });
     const inRegistro = ((registro && registro.attestati) || []).find(function (a) { return a.codice === d.c; });
+    const revocata = ((revoche && revoche.revoche) || []).find(function (a) { return a.codice === d.c; });
+    if (revocata) {
+      box.innerHTML = '<div class="card verifica ko"><h2>✗ Attestato annullato</h2>' +
+        "<p>Il docente ha annullato questo attestato il <strong>" + E(dataIt(revocata.data)) + "</strong>.</p>" +
+        (revocata.motivo ? "<p>Motivo: " + E(revocata.motivo) + "</p>" : "") +
+        '<dl class="dl"><dt>Codice annullato</dt><dd><strong>' + E(d.c) + "</strong></dd><dt>Intestatario</dt><dd>" + E(d.n) + "</dd>" +
+        (revocata.nuovo ? "<dt>Nuovo codice</dt><dd><strong>" + E(revocata.nuovo) + "</strong></dd>" : "") + "</dl>" +
+        (revocata.nuovo ? "<p>Inquadra il QR del nuovo attestato per verificarlo.</p>" : "<p>Chiedi al docente un attestato sostitutivo.</p>") +
+        "</div>";
+      return;
+    }
     box.innerHTML = '<div class="card verifica ok"><h2>✓ Firma digitale valida</h2>' +
       "<p>I dati qui sotto sono esattamente quelli firmati dal docente al rilascio: non sono stati modificati.</p>" +
       '<dl class="dl"><dt>Codice</dt><dd><strong>' + E(d.c) + "</strong></dd><dt>Intestatario</dt><dd>" + E(d.n) + "</dd><dt>Rilasciato il</dt><dd>" + E(dataIt(d.data)) + "</dd>" +
@@ -43,6 +54,7 @@
       (nota ? '<p class="pill ok">✓ Chiave riconosciuta: ' + E(nota.nome) + "</p>"
         : '<p class="pill warn">La chiave non è (ancora) nel registro pubblico dei docenti: per sicurezza chiedi conferma al docente, che può leggerti la stessa impronta dal suo programma.</p>') +
       (inRegistro ? '<p class="pill ok">✓ Presente nel registro pubblico degli attestati</p>' : "") +
+      (revoche === null ? '<p class="pill warn">Elenco delle revoche non disponibile: la firma è valida, ma il codice potrebbe essere stato annullato. Chiedi conferma al docente.</p>' : "") +
       "</div>";
   }
   controlla(location.hash);

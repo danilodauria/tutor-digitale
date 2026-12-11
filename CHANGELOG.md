@@ -1,5 +1,11 @@
 # Versioni
 
+## 1.15.0 · 11 dicembre 2026
+
+- **Revoca o sostituzione di un attestato**: dalla scheda cliente › Attestati ogni attestato ha **«Revoca o sostituisci»**. Si conferma, si scrive il motivo e si sceglie se emettere un sostituto con **codice nuovo** e gli stessi dati (ore, date, competenze, esito, titolo). Il vecchio resta nello storico come **annullato**, con data, motivo e nuovo codice; il sostituto ricorda il codice che sostituisce. La pagina di verifica legge **`verifica/revoche.json`** e dice **«Attestato annullato»** con il nuovo codice; se l'elenco manca, la firma resta valida ma avvisa che il codice potrebbe essere annullato. L'elenco si scarica dal programma con **«Elenco revoche per il sito»**, senza nomi, e va messo in `verifica/revoche.json` e ripubblicato.
+- **Pagina singola identica all'originale**: il download di una pagina usa ora ore, date, esito, competenze, percorsi e titolo **salvati nell'attestato emesso**, non quelli attuali del cliente, anche se registro e lezioni cambiano. «Scarica la pagina» usa il sostituto, non l'attestato annullato.
+- Cache aggiornata alla 1.15.0.
+
 ## 1.14.0 · 11 dicembre 2026
 
 - **Controllo del lotto prima del rilascio**: nella pagina degli attestati di gruppo il riepilogo di conferma segnala chi ha **0 ore**, chi non ha **quiz**, i **nomi uguali** e chi ha **già un attestato** (con il codice). Con segnalazioni compare **«Correggi la selezione»**, che chiude il riepilogo e porta alla tabella, oppure **«Confermo lo stesso e rilascio»**; senza segnalazioni vale la conferma normale. Il PDF nasce solo dopo la conferma. Test su ogni tipo di segnalazione, sul caso pulito e sul testo dell'interfaccia; prova con 24 partecipanti (5 segnalazioni, correzione senza attestati creati, conferma con 24 codici).

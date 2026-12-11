@@ -290,12 +290,55 @@
     return fuori;
   };
 
-  /* attestato già emesso per una persona del gruppo, se esiste */
+  /* attestato già emesso per una persona del gruppo, se esiste; se uno è
+     annullato ma c'è il sostituto, vale il sostituto */
   TD.attestatoDi = function (c, p) {
     c = c || {}; p = p || {};
-    return (TD.db.attestati || []).find(function (a) {
+    const suoi = (TD.db.attestati || []).filter(function (a) {
       return a.cliente === c.id && (a.partecipante === p.id || chiaveNome(a.intestatario) === chiaveNome(p.nome));
-    }) || null;
+    });
+    return suoi.find(function (a) { return !a.revocato; }) || suoi[0] || null;
+  };
+  /* revoca: l'attestato resta nello storico, ma la verifica lo dice annullato */
+  TD.revocaAttestato = function (a, motivo) {
+    if (!a) return null;
+    a.revocato = { data: TD.oggi(), motivo: String(motivo || "").trim() };
+    TD.salva();
+    return a;
+  };
+  /* revoca e riemissione con codice nuovo, stessi dati del vecchio */
+  TD.sostituisciAttestato = function (c, a, motivo) {
+    if (!a) return Promise.reject(new Error("manca l'attestato"));
+    TD.revocaAttestato(a, motivo);
+    const rec = {
+      codice: nuovoCodice(), cliente: c.id, intestatario: a.intestatario, partecipante: a.partecipante || "",
+      data: TD.oggi(), livello: a.livello || TD.livello(0).nome, titolo: a.titolo || "Percorso di competenze digitali",
+      ore: a.ore == null ? 0 : Number(a.ore) || 0, percorsi: (a.percorsi || []).slice(),
+      competenze: (a.competenze || []).slice(0, 12), dal: a.dal || "", al: a.al || "", esito: a.esito || "",
+      tutor: TD.db.profilo.nome || "", pubblico: false,
+      luogo: a.luogo || ((TD.db.profilo.citta || "") + ", " + TD.dataLunga(TD.oggi())),
+      sostituisce: a.codice
+    };
+    TD.db.attestati.push(rec);
+    a.revocato.nuovo = rec.codice;
+    TD.salva();
+    return Promise.resolve().then(function () { return TD.chiaviTutor ? TD.chiaviTutor() : null; })
+      .catch(function () { return null; }).then(function (ch) {
+      if (!ch) return rec;
+      return TD.scambio.firmaAttestato(rec, ch).then(function (url) { rec.verifica = url; TD.salva(); return rec; })
+        .catch(function () { return rec; });
+    });
+  };
+  /* elenco pubblico delle revoche: codici, date e nuovo codice, senza nomi */
+  TD.revochePubbliche = function () {
+    return (TD.db.attestati || []).filter(function (a) { return a.revocato && a.revocato.data; }).map(function (a) {
+      return { codice: a.codice, data: a.revocato.data, motivo: a.revocato.motivo || "", nuovo: a.revocato.nuovo || "" };
+    });
+  };
+  TD.scaricaRevoche = function () {
+    const file = { nota: "Attestati annullati: copia questo file in verifica/revoche.json del sito e ripubblica.", revoche: TD.revochePubbliche() };
+    TD.scarica(new Blob([JSON.stringify(file, null, 2)], { type: "application/json" }), "revoche.json");
+    TD.toast("revoche.json scaricato: mettilo in verifica/revoche.json e ripubblica il sito.");
   };
   /* ricostruisce i dati di un attestato emesso per ristampare la sua pagina */
   TD.recordDaAttestato = function (c, p, a) {
@@ -309,19 +352,19 @@
     if (!r) return null;
     r.codice = a.codice;
     r.verifica = a.verifica || "";
-    r.data = a.data || r.data;
+    /* i dati stampati al rilascio vincono sempre: se il registro o le lezioni
+       cambiano, la copia deve restare identica all'originale */
+    if (a.data != null) r.data = a.data;
     if (a.ore != null) r.ore = Number(a.ore) || 0;
-    if (a.intestatario) r.intestatario = a.intestatario;
-    if (a.livello) r.livello = a.livello;
-    if (a.dal) r.dal = a.dal;
-    if (a.al) r.al = a.al;
-    if (a.esito) r.esito = a.esito;
-    /* titolo, competenze e percorsi restano quelli stampati al rilascio,
-       anche se nel frattempo il cliente ha fatto altre lezioni */
-    if (a.titolo) r.titolo = a.titolo;
+    if (a.intestatario != null) r.intestatario = a.intestatario;
+    if (a.livello != null) r.livello = a.livello;
+    if (a.dal != null) r.dal = a.dal;
+    if (a.al != null) r.al = a.al;
+    if (a.esito != null) r.esito = a.esito;
+    if (a.titolo != null) r.titolo = a.titolo;
     if (Array.isArray(a.competenze)) r.competenze = a.competenze.slice(0, 12);
     if (Array.isArray(a.percorsi)) r.percorsi = a.percorsi.slice();
-    if (a.luogo) r.luogo = a.luogo;
+    if (a.luogo != null) r.luogo = a.luogo;
     return r;
   };
 
