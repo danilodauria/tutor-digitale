@@ -316,6 +316,12 @@
     if (a.dal) r.dal = a.dal;
     if (a.al) r.al = a.al;
     if (a.esito) r.esito = a.esito;
+    /* titolo, competenze e percorsi restano quelli stampati al rilascio,
+       anche se nel frattempo il cliente ha fatto altre lezioni */
+    if (a.titolo) r.titolo = a.titolo;
+    if (Array.isArray(a.competenze)) r.competenze = a.competenze.slice(0, 12);
+    if (Array.isArray(a.percorsi)) r.percorsi = a.percorsi.slice();
+    if (a.luogo) r.luogo = a.luogo;
     return r;
   };
 

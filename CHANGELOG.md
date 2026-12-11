@@ -1,5 +1,11 @@
 # Versioni
 
+## 1.14.0 · 11 dicembre 2026
+
+- **Controllo del lotto prima del rilascio**: nella pagina degli attestati di gruppo il riepilogo di conferma segnala chi ha **0 ore**, chi non ha **quiz**, i **nomi uguali** e chi ha **già un attestato** (con il codice). Con segnalazioni compare **«Correggi la selezione»**, che chiude il riepilogo e porta alla tabella, oppure **«Confermo lo stesso e rilascio»**; senza segnalazioni vale la conferma normale. Il PDF nasce solo dopo la conferma. Test su ogni tipo di segnalazione, sul caso pulito e sul testo dell'interfaccia; prova con 24 partecipanti (5 segnalazioni, correzione senza attestati creati, conferma con 24 codici).
+- **PDF leggero e una pagina per persona**: la casella **«PDF leggero per l'invio»**, attiva di default, comprime le immagini (qualità 0,62 invece di 0,9): con 24 partecipanti il PDF passa da 6,75 MB a 4,15 MB (−38%). Ogni persona già attestata ha **«Scarica la pagina»**, che ricostruisce la sua pagina dall'attestato emesso con lo stesso codice, la stessa firma e gli stessi titolo, competenze e percorsi, anche se nel frattempo il cliente ha fatto altre lezioni. Test su qualità, dimensioni, numero di pagine e dati salvati; prova con 24 partecipanti (pagina singola di 172 KB, identica prima e dopo la modifica del cliente).
+- Cache aggiornata alla 1.14.0.
+
 ## 1.13.0 · 25 novembre 2026
 
 - **Attestati in blocco per un gruppo**: dalla scheda di un ente o gruppo, **«Attestati del gruppo»** prepara un attestato per partecipante prendendo **ore, presenze e media dei quiz dal registro**; le lezioni pianificate non contano e chi non ha presenze resta a zero. La tabella mostra i dati di ogni persona e segnala chi ha già un attestato. Si sceglie chi includere, si vede l'**anteprima** e si scarica **un PDF con una pagina per partecipante**: ogni pagina ha il suo **codice progressivo** e il **QR firmato** con la chiave del tutor, verificabile dalla pagina di verifica. Il registro pubblico non viene toccato. Test su ore e presenze per persona, lezioni pianificate, quiz, codici validi e unici, PDF a più pagine e verifica della firma; cache aggiornata alla 1.13.0.

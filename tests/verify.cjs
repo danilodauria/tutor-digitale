@@ -460,8 +460,30 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     const rr1 = TD.recordDaAttestato(cG, cG.partecipanti[0], att1);
     ok(rr1 && rr1.codice === att1.codice && rr1.verifica === att1.verifica && rr1.ore === 5 && rr1.intestatario === "Anna Prova", "pagina singola: riusa codice, firma e ore dell'attestato emesso");
     ok(rr1.competenze && rr1.competenze.length > 0 && rr1.titolo && rr1.livello === att1.livello, "pagina singola: ricostruisce anche titolo, livello e competenze");
+    const att2 = Object.assign({}, att1, { codice: "TD-2026-0101-2", titolo: "Corso salvato", competenze: ["Competenza salvata A", "Competenza salvata B"], percorsi: ["tablet"], luogo: "Roma, 1 dicembre 2026" });
+    const cDopo = Object.assign({}, cG, { completate: [TD.LEZIONI[0].id] });
+    const rr2 = TD.recordDaAttestato(cDopo, cG.partecipanti[0], att2);
+    ok(rr2.titolo === "Corso salvato" && rr2.competenze.length === 2 && rr2.competenze[0] === "Competenza salvata A" && rr2.competenze[1] === "Competenza salvata B", "pagina singola: competenze e titolo sono quelli salvati, non quelli attuali del cliente");
+    ok(rr2.percorsi.length === 1 && rr2.percorsi[0] === "tablet" && rr2.luogo === "Roma, 1 dicembre 2026", "pagina singola: percorsi e luogo restano quelli del rilascio");
     TD.db.attestati = primaP;
     ok(doc.includes("pdfLeggero") && doc.includes("Scarica la pagina") && doc.includes("data-scarica") && doc.includes("TD.recordDaAttestato") && doc.indexOf("leggero: qualita()") > 0, "attestati gruppo: PDF leggero e pagina singola nell'interfaccia");
+    /* dimensioni e pagine: canvas finti, senza browser, bastano al generatore PDF */
+    const finto = function () { return { width: 2339, height: 1654, toDataURL: function (tipo, q) { return "data:image/jpeg;base64," + Buffer.alloc(Math.round(120000 * (q == null ? 0.9 : q)), 7).toString("base64"); } }; };
+    const cv2 = [finto(), finto()];
+    const pdfAlto = TD.pdfDaCanvas(cv2, { leggero: false });
+    const pdfLeggero = TD.pdfDaCanvas(cv2, { leggero: true });
+    ok(pdfLeggero.size < pdfAlto.size && pdfLeggero.size < pdfAlto.size * 0.8, "PDF: la qualità leggera riduce il peso di almeno un quinto (" + pdfLeggero.size + " contro " + pdfAlto.size + ")");
+    const binAlto = Buffer.from(await pdfAlto.arrayBuffer()).toString("latin1");
+    const binLeggero = Buffer.from(await pdfLeggero.arrayBuffer()).toString("latin1");
+    ok(/\/Count 2\b/.test(binAlto) && (binAlto.match(/\/Type \/Page /g) || []).length === 2 && binAlto.trim().endsWith("%%EOF"), "PDF: due canvas danno due pagine complete");
+    ok(/\/Count 2\b/.test(binLeggero) && (binLeggero.match(/\/Type \/Page /g) || []).length === 2, "PDF leggero: stesse pagine del PDF alto");
+    const cv24 = []; for (let i = 0; i < 24; i++) cv24.push(finto());
+    const pdf24 = TD.pdfDaCanvas(cv24, { leggero: true });
+    const bin24 = Buffer.from(await pdf24.arrayBuffer()).toString("latin1");
+    ok(/\/Count 24\b/.test(bin24) && (bin24.match(/\/Type \/Page /g) || []).length === 24, "PDF: 24 partecipanti danno 24 pagine");
+    const pdf1 = TD.pdfDaCanvas([finto()], { leggero: true });
+    const bin1 = Buffer.from(await pdf1.arrayBuffer()).toString("latin1");
+    ok(/\/Count 1\b/.test(bin1) && (bin1.match(/\/Type \/Page /g) || []).length === 1 && pdf1.size < pdf24.size / 10, "PDF: la pagina singola ha una pagina ed è molto più piccola del lotto");
   }
 
   /* 17. editor: lezioni e domande proprie (8) */
