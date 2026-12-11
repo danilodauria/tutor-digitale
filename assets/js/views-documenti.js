@@ -368,6 +368,227 @@
     return r;
   };
 
+  /* ------------------------------------------------------------ CHIUSURA DEL CORSO (61)
+     Checklist, relazione per l'ente e dossier per partecipante: leggono solo
+     registro, lezioni, quiz e attestati già presenti, senza inventare dati. */
+  function personeCorso(c) {
+    c = c || {};
+    if ((c.partecipanti || []).length) return c.partecipanti.slice();
+    const nome = TD.nomeCliente ? TD.nomeCliente(c) : "";
+    return nome ? [{ id: "", nome: nome }] : [];
+  }
+  /* titoli delle lezioni svolte, per persona se si passa il partecipante */
+  function titoliSvolte(c, p) {
+    const out = [];
+    (c.registro || []).filter(function (r) { return r.stato !== "pianificata"; }).forEach(function (r) {
+      if (p && p.id && Array.isArray(r.presenti) && r.presenti.indexOf(p.id) < 0) return;
+      (r.argomenti || []).forEach(function (id) {
+        const l = TD.lezione(id);
+        if (l && out.indexOf(l.titolo) < 0) out.push(l.titolo);
+      });
+    });
+    return out;
+  }
+  TD.checklistCorso = function (c) {
+    c = c || {};
+    const persone = personeCorso(c);
+    const voci = [];
+    const add = function (tipo, testo) { voci.push({ tipo: tipo, testo: testo }); };
+    if (!persone.length) add("warn", "Nessun partecipante in elenco");
+    if (!(c.liberatoria && c.liberatoria.firmata)) add("warn", "Liberatoria non firmata");
+    const aperte = (c.registro || []).filter(function (r) { return r.stato === "pianificata" && r.data && r.data <= TD.oggi(); });
+    if (aperte.length) add("warn", aperte.length + (aperte.length === 1 ? " incontro pianificato da chiudere" : " incontri pianificati da chiudere"));
+    const conta = {};
+    persone.forEach(function (p) { const k = chiaveNome(p.nome); conta[k] = (conta[k] || 0) + 1; });
+    const doppi = {};
+    persone.forEach(function (p) {
+      const st = TD.statistichePartecipante(c, p);
+      if (!(st.ore > 0)) add("warn", p.nome + ": 0 ore dal registro");
+      if (st.quiz == null) add("warn", p.nome + ": nessun quiz");
+      const k = chiaveNome(p.nome);
+      if (conta[k] > 1 && !doppi[k]) { doppi[k] = 1; add("warn", "Nome doppio in elenco: " + p.nome); }
+      const a = TD.attestatoDi(c, p);
+      if (a && !a.revocato) add("ok", p.nome + ": attestato " + a.codice);
+      else add("warn", p.nome + ": attestato da rilasciare");
+    });
+    return {
+      voci: voci, avvisi: voci.filter(function (v) { return v.tipo === "warn"; }).length,
+      persone: persone, emessi: (TD.db.attestati || []).filter(function (a) { return a.cliente === c.id && !a.revocato; }).length,
+      ore: Math.round(TD.oreCliente(c) * 10) / 10,
+      incontri: (c.registro || []).filter(function (r) { return r.stato !== "pianificata"; }).length
+    };
+  };
+  TD.relazioneCorso = function (c) {
+    c = c || {};
+    const persone = personeCorso(c).map(function (p) {
+      const st = TD.statistichePartecipante(c, p);
+      const a = TD.attestatoDi(c, p);
+      return { id: p.id || "", nome: p.nome, ore: st.ore, incontri: st.incontri, quiz: st.quiz, codice: a && !a.revocato ? a.codice : "" };
+    });
+    const svolte = (c.registro || []).filter(function (r) { return r.stato !== "pianificata" && r.data; })
+      .sort(function (a, b) { return String(a.data).localeCompare(String(b.data)); });
+    const conQuiz = persone.filter(function (p) { return p.quiz != null; });
+    const presenze = svolte.reduce(function (s, r) {
+      return s + (Array.isArray(r.presenti) ? r.presenti.length : persone.length);
+    }, 0);
+    return {
+      ente: TD.nomeCliente ? TD.nomeCliente(c) : c.nome || "",
+      dal: svolte.length ? svolte[0].data : "", al: svolte.length ? svolte[svolte.length - 1].data : "",
+      ore: Math.round(TD.oreCliente(c) * 10) / 10, incontri: svolte.length,
+      persone: persone, argomenti: titoliSvolte(c),
+      quiz: conQuiz.length ? Math.round(conQuiz.reduce(function (s, p) { return s + p.quiz; }, 0) / conQuiz.length) : null,
+      presenze: presenze, possibili: svolte.length * persone.length,
+      controlli: TD.checklistCorso(c).voci.filter(function (v) { return v.tipo === "warn"; }).map(function (v) { return v.testo; })
+    };
+  };
+  TD.dossierPartecipante = function (c, p) {
+    c = c || {}; p = p || {};
+    const st = TD.statistichePartecipante(c, p);
+    const a = TD.attestatoDi(c, p);
+    const comp = a && Array.isArray(a.competenze) && a.competenze.length ? a.competenze.slice(0, 12)
+      : testoCompetenze(c).split("\n").map(function (s) { return s.trim(); }).filter(Boolean).slice(0, 12);
+    return {
+      nome: p.nome || (TD.nomeCliente ? TD.nomeCliente(c) : ""), ore: st.ore, incontri: st.incontri, quiz: st.quiz,
+      dal: st.dal, al: st.al, argomenti: titoliSvolte(c, p), competenze: comp,
+      attestato: a ? { codice: a.codice, data: a.data || "", stato: a.revocato ? "annullato" : "valido",
+        nuovo: a.revocato && a.revocato.nuovo ? a.revocato.nuovo : "" } : null
+    };
+  };
+  /* attestati da mandare all'app Allievo: codici e dati utili, senza nomi di altri */
+  TD.attestatiPerAllievo = function (c, partId) {
+    c = c || {};
+    const nome = partId ? (((c.partecipanti || []).find(function (x) { return x.id === partId; })) || {}).nome || "" : "";
+    return (TD.db.attestati || []).filter(function (a) {
+      if (a.cliente !== c.id) return false;
+      if (!partId) return true;
+      return a.partecipante === partId || (!a.partecipante && nome && chiaveNome(a.intestatario) === chiaveNome(nome));
+    }).map(function (a) {
+      return {
+        codice: a.codice, data: a.data || "", livello: a.livello || "", ore: Number(a.ore) || 0,
+        titolo: a.titolo || "", percorsi: (a.percorsi || []).slice(), competenze: (a.competenze || []).slice(0, 12),
+        verifica: a.verifica || "", tutor: a.tutor || "", sostituisce: a.sostituisce || "",
+        revocato: a.revocato ? { data: a.revocato.data || "", motivo: a.revocato.motivo || "", nuovo: a.revocato.nuovo || "" } : null
+      };
+    }).sort(function (a, b) { return String(b.data || "").localeCompare(String(a.data || "")); });
+  };
+
+  TD.rotta("/chiudi-corso/:id", function (app, p) {
+    const c = TD.cliente(p.id);
+    if (!c) { TD.vai("#/clienti"); return; }
+    const chk = TD.checklistCorso(c), rel = TD.relazioneCorso(c);
+    const base = TD.nomeFile(TD.nomeCliente(c));
+    const vociChk = chk.voci.map(function (v) {
+      return '<li><span>' + E(v.testo) + '</span><span class="pill ' + (v.tipo === "ok" ? "ok" : "warn") + '">' + (v.tipo === "ok" ? "pronto" : "da controllare") + "</span></li>";
+    }).join("");
+    const vociAtt = rel.persone.map(function (x) {
+      return '<li><span>' + E(x.nome) + '</span>' + (x.codice ? '<span class="pill ok">' + I("check") + E(x.codice) + "</span>" : '<span class="pill warn">da rilasciare</span>') + "</li>";
+    }).join("");
+    const vociDos = rel.persone.map(function (x, i) {
+      return '<li><span>' + E(x.nome) + '</span><button class="btn btn-sm" type="button" data-dos="' + i + '">' + I("download") + "Scarica</button></li>";
+    }).join("");
+    app.innerHTML = TD.intest("Chiudi il corso · " + E(TD.nomeCliente(c)), "Un solo posto per controllare presenze e quiz, consegnare la relazione all'ente e il dossier a ogni partecipante. I documenti usano i dati già nel registro: nessun dato inventato.") +
+      '<div class="wrap">' +
+        '<section class="stats">' +
+          '<div class="stat">' + I("clock") + "<strong>" + rel.ore.toLocaleString("it-IT", { maximumFractionDigits: 1 }) + '</strong><span>ore svolte</span></div>' +
+          '<div class="stat">' + I("calendar") + "<strong>" + rel.incontri + '</strong><span>incontri</span></div>' +
+          '<div class="stat">' + I("users") + "<strong>" + rel.persone.length + '</strong><span>partecipanti</span></div>' +
+          '<div class="stat">' + I("award") + "<strong>" + chk.emessi + '</strong><span>attestati emessi</span></div>' +
+        "</section>" +
+        '<div class="grid-2">' +
+          '<section class="card"><h2>Controllo prima della chiusura</h2>' +
+            '<p class="' + (chk.avvisi ? "pill warn" : "pill ok") + '">' + I(chk.avvisi ? "alert" : "check") + (chk.avvisi ? chk.avvisi + (chk.avvisi === 1 ? " punto da controllare" : " punti da controllare") : "Tutto pronto") + "</p>" +
+            '<ul class="list">' + vociChk + "</ul>" +
+            '<p class="muted text-small">Le presenze mancanti sono la causa più comune di un attestato sbagliato: correggi la scheda cliente e torna qui.</p>' +
+          "</section>" +
+          '<section class="card"><h2>Attestati</h2>' +
+            '<p class="muted">Ogni persona ha il suo attestato con codice e QR verificabile. Il rilascio chiede la conferma e segnala chi ha 0 ore o nessun quiz.</p>' +
+            '<ul class="list">' + vociAtt + "</ul>" +
+            '<div class="actions"><a class="btn btn-primary" href="#/attestati-gruppo/' + c.id + '">' + I("award") + "Rilascia o rivedi gli attestati</a></div>" +
+          "</section>" +
+        "</div>" +
+        '<div class="grid-2">' +
+          '<section class="card"><h2>Documento per l\'ente</h2><p>Relazione del corso, attività svolta, partecipazione e registro delle presenze in un unico PDF, con la firma del docente.</p><div class="actions"><button class="btn btn-primary" type="button" id="pdfEnte">' + I("download") + "Scarica il documento dell'ente</button></div></section>" +
+          '<section class="card"><h2>Dossier per partecipante</h2><p>Ore, incontri, quiz, argomenti e competenze di ogni persona, con il suo attestato o l\'avviso se manca.</p>' +
+            (rel.persone.length ? '<ul class="list">' + vociDos + '</ul><div class="actions"><button class="btn" type="button" id="pdfDossTutti">' + I("layers") + "Scarica tutti i dossier</button></div>" : '<p class="muted">Nessun partecipante in elenco.</p>') +
+          "</section>" +
+        "</div>" +
+      "</div>";
+    function conFirma(fn) { TD.immagine(TD.db.profilo.firma).then(fn); }
+    document.getElementById("pdfEnte").onclick = function () {
+      conFirma(function (firma) {
+        TD.scaricaPdf(documentoEnte(c, rel, firma), "chiusura-corso-" + base + ".pdf", { titolo: "Chiusura del corso · " + TD.nomeCliente(c) });
+      });
+    };
+    app.querySelectorAll("[data-dos]").forEach(function (b) {
+      b.onclick = function () {
+        const persona = rel.persone[Number(b.getAttribute("data-dos"))];
+        if (!persona) return;
+        conFirma(function (firma) {
+          TD.scaricaPdf(documentoDossier(c, TD.dossierPartecipante(c, persona), firma), "dossier-" + TD.nomeFile(persona.nome) + ".pdf", { titolo: "Dossier · " + persona.nome });
+        });
+      };
+    });
+    const tutti = document.getElementById("pdfDossTutti");
+    if (tutti) tutti.onclick = function () {
+      if (!rel.persone.length) { TD.toast("Nessun partecipante da documentare."); return; }
+      conFirma(function (firma) {
+        const pagine = [];
+        rel.persone.forEach(function (x) { pagine.push.apply(pagine, documentoDossier(c, TD.dossierPartecipante(c, x), firma)); });
+        TD.scaricaPdf(pagine, "dossier-corso-" + base + ".pdf", { titolo: "Dossier del corso · " + TD.nomeCliente(c) });
+      });
+    };
+  });
+
+  function documentoEnte(c, rel, firma) {
+    const d = new TD.Documento({ titolo: "Chiusura del corso · " + rel.ente, piede: "Tutor Digitale · documenti di fine corso" });
+    d.intestazione(TD.db.profilo, "Relazione di fine corso");
+    d.h1("Relazione di fine corso");
+    d.campi([["Ente o gruppo", rel.ente], ["Periodo", rel.dal ? TD.dataIt(rel.dal) + " – " + TD.dataIt(rel.al) : "—"]]);
+    d.campi([["Ore svolte", rel.ore.toLocaleString("it-IT", { maximumFractionDigits: 1 })], ["Incontri", String(rel.incontri)],
+      ["Partecipanti", String(rel.persone.length)], ["Media dei quiz", rel.quiz == null ? "—" : rel.quiz + "%"]]);
+    d.h2("Attività svolta");
+    d.p(rel.argomenti.length ? rel.argomenti.join(" · ") : "Nessuna lezione registrata nel periodo.");
+    d.h2("Partecipazione");
+    d.tabella(["Partecipante", "Ore", "Incontri", "Quiz", "Attestato"], rel.persone.map(function (x) {
+      return [x.nome, x.ore.toLocaleString("it-IT", { maximumFractionDigits: 1 }), String(x.incontri), x.quiz == null ? "—" : x.quiz + "%", x.codice || "da rilasciare"];
+    }), [0.34, 0.12, 0.14, 0.12, 0.28], { destra: [1, 2, 3] });
+    if (rel.controlli.length) {
+      d.h2("Punti da controllare");
+      d.p(rel.controlli.map(function (t) { return "• " + t; }).join("\n"));
+    }
+    d.h2("Registro delle presenze");
+    const svolte = (c.registro || []).filter(function (r) { return r.stato !== "pianificata"; })
+      .sort(function (a, b) { return String(a.data || "").localeCompare(String(b.data || "")); });
+    if (svolte.length) {
+      d.tabella(["Data", "Durata", "Argomenti", "Presenti"], svolte.map(function (r) {
+        const nomi = (r.presenti || []).map(function (id) { const x = (c.partecipanti || []).find(function (y) { return y.id === id; }); return x ? x.nome : ""; }).filter(Boolean);
+        const arg = (r.argomenti || []).map(function (id) { const l = TD.lezione(id); return l ? l.titolo : id; }).join("; ");
+        return [TD.dataIt(r.data) + (r.ora ? " " + r.ora : ""), (Number(r.durata) || 0) + " min", arg || "—", nomi.join(", ") || "tutti"];
+      }), [0.16, 0.1, 0.38, 0.36]);
+    } else d.p("Nessun incontro svolto.");
+    d.firme([{ etichetta: "Firma del docente", immagine: firma, nome: TD.db.profilo.nome }, { etichetta: "Firma del referente", nome: c.tipo === "ente" ? c.referente || "" : TD.nomeCliente(c) }]);
+    return d.chiudi();
+  }
+
+  function documentoDossier(c, dos, firma) {
+    const d = new TD.Documento({ titolo: "Dossier · " + dos.nome, piede: "Tutor Digitale · dossier del percorso" });
+    d.intestazione(TD.db.profilo, "Dossier del percorso");
+    d.h1("Dossier del percorso");
+    d.campi([["Partecipante", dos.nome], ["Periodo", dos.dal ? TD.dataIt(dos.dal) + " – " + TD.dataIt(dos.al) : "—"]]);
+    d.campi([["Ore", dos.ore.toLocaleString("it-IT", { maximumFractionDigits: 1 })], ["Incontri", String(dos.incontri)], ["Media dei quiz", dos.quiz == null ? "—" : dos.quiz + "%"]]);
+    d.h2("Attività svolta");
+    d.p(dos.argomenti.length ? dos.argomenti.join(" · ") : "Nessuna lezione registrata.");
+    d.h2("Competenze");
+    d.p(dos.competenze.length ? dos.competenze.map(function (x) { return "• " + x; }).join("\n") : "Nessuna competenza registrata.");
+    d.h2("Attestato");
+    if (dos.attestato) {
+      d.p("Codice " + dos.attestato.codice + " · rilasciato il " + TD.dataIt(dos.attestato.data) +
+        (dos.attestato.stato === "annullato" ? " · ANNULLATO" + (dos.attestato.nuovo ? ", sostituito da " + dos.attestato.nuovo : "") : " · valido"));
+    } else d.p("Non ancora rilasciato.");
+    d.firme([{ etichetta: "Firma del docente", immagine: firma, nome: TD.db.profilo.nome }]);
+    return d.chiudi();
+  }
+
   /* riepilogo da mostrare prima del rilascio: chi, quante ore, quale livello */
   TD.riepilogoAttestati = function (recs) {
     recs = recs || [];

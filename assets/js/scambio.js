@@ -246,6 +246,40 @@ window.TD = window.TD || {};
     return { stato: ok === true ? "valida" : ok === false ? "alterata" : "illeggibile", dati: dati, chiave: m[3], impronta: await impronta(m[3]) };
   }
 
+  /* ---------------------------------------------------------- attestati nel kit (62)
+     L'app Allievo riceve gli attestati con il kit e li conserva. Un attestato
+     annullato torna con «revocato» e sostituisce la copia vecchia; l'elenco
+     vecchio resta se il nuovo kit non ne porta (uso offline). */
+  function attestatoSicuro(a) {
+    if (!a || typeof a !== "object" || !/^TD-\d{4}-\d{4}-\d$/.test(String(a.codice || ""))) return null;
+    const testo = function (v, n) { return String(v == null ? "" : v).slice(0, n); };
+    const lista = function (v, n) { return (Array.isArray(v) ? v : []).slice(0, n).map(function (x) { return testo(x, 160); }).filter(Boolean); };
+    const rev = a.revocato && typeof a.revocato === "object" ? {
+      data: /^\d{4}-\d{2}-\d{2}$/.test(String(a.revocato.data || "")) ? a.revocato.data : "",
+      motivo: testo(a.revocato.motivo, 300), nuovo: /^TD-\d{4}-\d{4}-\d$/.test(String(a.revocato.nuovo || "")) ? a.revocato.nuovo : ""
+    } : null;
+    return {
+      codice: a.codice, data: /^\d{4}-\d{2}-\d{2}$/.test(String(a.data || "")) ? a.data : "",
+      livello: testo(a.livello, 40), ore: Math.max(0, Number(a.ore) || 0), titolo: testo(a.titolo, 160),
+      percorsi: lista(a.percorsi, 10), competenze: lista(a.competenze, 12),
+      verifica: /^https:\/\//.test(String(a.verifica || "")) ? testo(a.verifica, 2000) : "",
+      tutor: testo(a.tutor, 120), sostituisce: /^TD-\d{4}-\d{4}-\d$/.test(String(a.sostituisce || "")) ? a.sostituisce : "",
+      revocato: rev
+    };
+  }
+  function unisciAttestati(nuovi, esistenti) {
+    const out = [];
+    (Array.isArray(esistenti) ? esistenti : []).forEach(function (a) { const s = attestatoSicuro(a); if (s) out.push(s); });
+    (Array.isArray(nuovi) ? nuovi : []).forEach(function (a) {
+      const s = attestatoSicuro(a);
+      if (!s) return;
+      const i = out.findIndex(function (x) { return x.codice === s.codice; });
+      if (i >= 0) out[i] = s; else out.push(s);
+    });
+    out.sort(function (a, b) { return String(b.data || "").localeCompare(String(a.data || "")); });
+    return out;
+  }
+
   /* correzione automatica: domande con soluzione (lato tutor) + risposte dell'allievo */
   function correggi(domande, risposte) {
     const dettagli = domande.map(function (q, i) {
@@ -286,5 +320,6 @@ window.TD = window.TD || {};
     correggi: correggi, senzaSoluzioni: senzaSoluzioni, sicuro: !!subtle,
     cifraBackup: cifraBackup, decifraBackup: decifraBackup, eBackupCifrato: eBackupCifrato,
     nuoveChiavi: nuoveChiavi, firmaTesto: firmaTesto, verificaTesto: verificaTesto, impronta: impronta,
-    firmaPacchetto: firmaPacchetto, verificaPacchetto: verificaPacchetto, firmaAttestato: firmaAttestato, verificaAttestato: verificaAttestato, URL_VERIFICA: URL_VERIFICA, b64u: b64u, deb64u: deb64u };
+    firmaPacchetto: firmaPacchetto, verificaPacchetto: verificaPacchetto, firmaAttestato: firmaAttestato, verificaAttestato: verificaAttestato, URL_VERIFICA: URL_VERIFICA, b64u: b64u, deb64u: deb64u,
+    unisciAttestati: unisciAttestati, attestatoSicuro: attestatoSicuro };
 })();

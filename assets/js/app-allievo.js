@@ -121,6 +121,7 @@
         p.dati.lezioniPersonali.slice(0, 60).map(TD.lezioneSicura).filter(Boolean).forEach(function (l) { d.personali.lezioni = d.personali.lezioni.filter(function (x) { return x.id !== l.id; }).concat([l]); });
         if (TD.applicaPersonali) TD.applicaPersonali();
       }
+      if (Array.isArray(p.dati.attestati)) d.attestati = TD.scambio.unisciAttestati(p.dati.attestati, d.attestati);
       const k = p.dati.consegna;
       d.consegne = (d.consegne || []).filter(function (x) { return x.id !== k.id; });
       d.consegne.push(Object.assign({ risposte: {}, statoCompiti: {}, inviata: false, correzione: null, ricevuta: new Date().toISOString() }, k));
@@ -196,6 +197,7 @@
           tile("#/ricevi", "download", "Ricevi dal tutor", "Nuovi compiti e correzioni") +
           tile("#/remoto", "screen", "Aiuto a distanza", "Codice e password") +
           tile("#/info", "user", "Il mio profilo", "Dati e copia di sicurezza") +
+          ((d.attestati || []).length ? tile("#/attestati", "award", "I miei attestati", (d.attestati.length === 1 ? "1 attestato" : d.attestati.length + " attestati") + " con QR") : "") +
           (d.percorso ? tile("#/mio-percorso", "layers", "Il mio percorso", d.percorso.nome) : "") +
           tile("#/aula", "users", "Aula", "Quiz di gruppo con la TV") +
           tile("#/segni", "hand", "Segni e voce", "Video in LIS e frasi da leggere") +
@@ -470,6 +472,44 @@
       }).join("") + "</ol></div>";
   });
 
+  /* ------------------------------------------------------------ attestati (62)
+     Arrivano con il kit del tutor; restano sul dispositivo e si aprono anche offline. */
+  function pillAttestato(a) {
+    return a.revocato ? '<span class="pill ko">' + I("x") + "annullato</span>" : '<span class="pill ok">' + I("check") + "valido</span>";
+  }
+  TD.rotta("/attestati", function (app) {
+    const d = db(), lista = d.attestati || [];
+    const voci = lista.map(function (a) {
+      return '<a class="card" href="#/attestato/' + E(a.codice) + '"><div class="block-head"><h2>' + I("award") + E(a.titolo || "Attestato") + "</h2>" + pillAttestato(a) + "</div>" +
+        '<p class="muted">' + E(a.codice) + " · " + E(TD.dataIt(a.data)) + "</p>" +
+        "<p><strong>" + (Number(a.ore) || 0).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + " ore</strong>" + (a.livello ? " · livello " + E(a.livello) : "") + "</p>" +
+        (a.revocato && a.revocato.nuovo ? '<p class="muted text-small">Sostituito dal codice ' + E(a.revocato.nuovo) + "</p>" : "") +
+        '<span class="btn btn-sm">' + I("screen") + "Apri e mostra il QR</span></a>";
+    }).join("");
+    app.innerHTML = TD.intest("I miei attestati", "I documenti che il tutor ti ha rilasciato, con il codice e il QR di verifica. Restano su questo dispositivo anche senza Internet.") +
+      '<div class="wrap">' + (lista.length
+        ? '<div class="grid-2">' + voci + "</div>"
+        : '<section class="card"><p>Il tutor non ti ha ancora mandato attestati. Arrivano con il prossimo kit: apri il link o il file che ti manda e compariranno qui.</p><div class="actions"><a class="btn" href="#/ricevi">' + I("download") + 'Ricevi dal tutor</a><a class="btn" href="#/">Torna alla pagina iniziale</a></div></section>') + "</div>";
+  });
+  TD.rotta("/attestato/:codice", function (app, p) {
+    const a = (db().attestati || []).find(function (x) { return x.codice === p.codice; });
+    if (!a) { app.innerHTML = TD.intest("Attestato non trovato", "Questo attestato non è salvato su questo dispositivo.") + '<div class="wrap"><section class="card"><p>Chiedi al tutor di rimandarti il kit con gli attestati.</p><a class="btn" href="#/attestati">Torna ai miei attestati</a></section></div>'; return; }
+    const qr = a.verifica && TD.qr && TD.qr.adatto(a.verifica)
+      ? '<div class="qr-box big">' + TD.qr.svg(a.verifica, { etichetta: "QR di verifica dell'attestato" }) + '<p>Mostra o fai inquadrare questo QR: si apre la pagina di verifica con codice, intestatario e data.</p></div>'
+      : '<p class="muted">Questo attestato non ha il QR di verifica. Puoi comunque mostrare il codice qui sotto; il tutor può confermarlo.</p>';
+    app.innerHTML = TD.intest(E(a.titolo || "Attestato"), "Codice, ore, livello e QR: il documento resta sul dispositivo anche senza Internet.") +
+      '<div class="wrap"><div class="grid-2"><section class="card"><h2>' + I("award") + E(a.titolo || "Attestato") + " " + pillAttestato(a) + '</h2>' +
+        '<dl class="dl"><dt>Codice</dt><dd><strong>' + E(a.codice) + '</strong></dd><dt>Data</dt><dd>' + E(TD.dataIt(a.data)) + '</dd>' +
+        '<dt>Ore</dt><dd>' + (Number(a.ore) || 0).toLocaleString("it-IT", { maximumFractionDigits: 1 }) + '</dd>' +
+        (a.livello ? '<dt>Livello</dt><dd>' + E(a.livello) + '</dd>' : "") +
+        (a.tutor ? '<dt>Tutor</dt><dd>' + E(a.tutor) + '</dd>' : "") +
+        (a.sostituisce ? '<dt>Sostituisce</dt><dd>' + E(a.sostituisce) + '</dd>' : "") + '</dl>' +
+        (a.percorsi.length || a.competenze.length ? '<p class="muted text-small">' + E((a.percorsi || []).join(" · ")) + (a.percorsi.length && a.competenze.length ? " — " : "") + E((a.competenze || []).join(" · ")) + '</p>' : "") +
+        (a.revocato ? '<div class="note-box"><div><strong>Attestato annullato</strong> il ' + E(TD.dataIt(a.revocato.data)) + '.' + (a.revocato.motivo ? " Motivo: " + E(a.revocato.motivo) + "." : "") + (a.revocato.nuovo ? " Il codice valido è <strong>" + E(a.revocato.nuovo) + '</strong>.' : "") + '</div></div>' : "") +
+        '<div class="actions"><a class="btn" href="#/attestati">Torna ai miei attestati</a>' + (a.verifica ? '<a class="btn" href="' + E(a.verifica) + '" target="_blank" rel="noopener">' + I("check") + "Apri la verifica</a>" : "") + '</div></section>' +
+        '<section class="card"><h2>' + I("screen") + "QR di verifica</h2>" + qr + '</section></div></div>';
+  });
+
   /* ------------------------------------------------------------ profilo */
   TD.rotta("/info", function (app) {
     const d = db();
@@ -477,6 +517,9 @@
     app.innerHTML = TD.intest("Il mio profilo", "Tutto resta su questo dispositivo.") +
       '<div class="wrap"><div class="grid-2">' +
         '<section class="card"><h2>' + I("user") + "Io</h2>" + (d.allievo ? '<dl class="dl"><dt>Nome</dt><dd>' + E(d.allievo.nome) + "</dd>" + (d.allievo.ente ? "<dt>Gruppo</dt><dd>" + E(d.allievo.ente) + "</dd>" : "") + "<dt>Tutor</dt><dd>" + E((d.tutor || {}).nome || "") + "</dd>" + (d.improntaTutor ? "<dt>Firma del tutor</dt><dd>" + I("check") + " verificata · impronta <code>" + E(d.improntaTutor) + "</code></dd>" : "") + "<dt>Lezioni ripassate</dt><dd>" + (d.ripassate || []).length + "</dd><dt>Allenamenti</dt><dd>" + (d.allenamenti || []).length + (media == null ? "" : " · media " + media + "%") + "</dd></dl>" : "<p>App non ancora attivata.</p>") + "</section>" +
+        '<section class="card"><h2>' + I("award") + 'I miei attestati</h2>' + ((d.attestati || []).length
+          ? '<ul class="list">' + d.attestati.map(function (a) { return '<li><a href="#/attestato/' + E(a.codice) + '"><span><strong>' + E(a.titolo || "Attestato") + '</strong> · ' + E(a.codice) + (a.revocato ? ' <span class="pill ko">annullato</span>' : '') + '</span>' + I("arrow") + "</a></li>"; }).join("") + '</ul><div class="actions"><a class="btn" href="#/attestati">' + I("award") + "Vedi tutti con il QR</a></div>"
+          : '<p>Il tutor non ti ha ancora mandato attestati. Arrivano con il prossimo kit.</p>') + '</section>' +
         '<section class="card"><h2>' + I("download") + 'Copia di sicurezza</h2><p>Se cambi telefono o computer, salva la copia e aprila sul nuovo dispositivo.</p><div class="actions"><button class="btn btn-primary" id="exp">' + I("download") + 'Salva copia</button><label class="btn">' + I("upload") + 'Ripristina<input type="file" id="imp" accept=".json" hidden></label><button class="btn btn-danger" id="del">' + I("trash") + "Azzera l'app</button></div></section>" +
         '<section class="card"><h2>' + I("alert") + 'Promemoria</h2><p>' + ((d.impostazioni || {}).avvisi ? "Gli avvisi delle scadenze sono attivi." : "Ricevi un avviso il giorno prima della scadenza dei compiti.") + '</p><div class="actions">' + ((d.impostazioni || {}).avvisi ? '<button class="btn" id="disAvvisi">Disattiva gli avvisi</button>' : '<button class="btn btn-primary" id="attAvvisi2">' + I("alert") + "Attiva gli avvisi</button>") + '</div><p class="muted text-small">Sui telefoni dove le notifiche non arrivano ad app chiusa, usa «Promemoria nel calendario» nei compiti: il calendario avvisa sempre.</p></section>' +
         TD.cardAccessibilita() +

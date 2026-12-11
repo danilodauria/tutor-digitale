@@ -648,6 +648,65 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     ok(TD.SEGNI.rapide.some((v) => v.t === "Sì") && TD.SEGNI.rapide.some((v) => v.t === "No"), "segni: risposte rapide sì e no");
   }
 
+  /* 26. chiusura del corso e attestati nell'app Allievo (61 e 62) */
+  {
+    const lez1 = TD.LEZIONI[0], lez2 = TD.LEZIONI[1];
+    const cC = {
+      id: "corso-uno", tipo: "ente", ragione: "Ente Prova", referente: "Sig.ra Bianchi",
+      partecipanti: [{ id: "x", nome: "Anna Corso" }, { id: "y", nome: "Bruno Corso" }],
+      registro: [
+        { data: "2026-02-02", stato: "svolta", durata: 120, presenti: ["x"], argomenti: [lez1.id] },
+        { data: "2026-02-09", stato: "svolta", durata: 60, presenti: ["x", "y"], argomenti: [lez2.id] },
+        { data: "2026-03-02", stato: "pianificata", durata: 60, presenti: ["x", "y"] }
+      ],
+      completate: [lez1.id, lez2.id],
+      quiz: [{ partecipante: "x", data: "2026-02-10", perc: 80 }],
+      liberatoria: { firmata: true }
+    };
+    const chk = TD.checklistCorso(cC);
+    const testi = chk.voci.map((v) => v.testo).join(" | ");
+    ok(chk.voci.length > 0 && chk.avvisi > 0 && testi.includes("Bruno Corso: nessun quiz") && testi.includes("incontro pianificato da chiudere"), "chiusura corso: la checklist segnala quiz mancante e incontro da chiudere");
+    ok(testi.includes("Anna Corso: attestato da rilasciare") && !testi.includes("Liberatoria non firmata"), "chiusura corso: attestato mancante segnalato, liberatoria firmata non segnalata");
+    ok(chk.ore === 3 && chk.incontri === 2 && chk.emessi === 0, "chiusura corso: ore e incontri escludono le lezioni pianificate");
+    const rel = TD.relazioneCorso(cC);
+    ok(rel.ore === 3 && rel.incontri === 2 && rel.dal === "2026-02-02" && rel.al === "2026-02-09" && rel.persone.length === 2, "relazione: periodo, ore, incontri e persone dal registro");
+    ok(rel.presenze === 3 && rel.possibili === 4 && rel.quiz === 80, "relazione: presenze effettive e media dei quiz senza inventare dati");
+    ok(rel.argomenti.indexOf(lez1.titolo) >= 0 && rel.argomenti.indexOf(lez2.titolo) >= 0, "relazione: l'attività svolta elenca le lezioni del registro");
+    ok(rel.controlli.some((t) => t.includes("nessun quiz")) && rel.controlli.some((t) => t.includes("attestato da rilasciare")), "relazione: i punti da controllare vengono dalla checklist");
+    const senzaQuiz = TD.relazioneCorso({ id: "v", nome: "Solo", registro: [{ data: "2026-02-02", stato: "svolta", durata: 60, presenti: [] }] });
+    ok(senzaQuiz.quiz === null && senzaQuiz.persone.length === 1 && senzaQuiz.persone[0].nome === "Solo", "relazione: senza quiz la media resta vuota, non zero");
+    const dosX = TD.dossierPartecipante(cC, cC.partecipanti[0]);
+    const dosY = TD.dossierPartecipante(cC, cC.partecipanti[1]);
+    ok(dosX.ore === 3 && dosX.incontri === 2 && dosX.quiz === 80 && dosX.dal === "2026-02-02", "dossier: ore, incontri e quiz della persona");
+    ok(dosX.argomenti.length === 2 && dosY.argomenti.length === 1 && dosY.argomenti[0] === lez2.titolo, "dossier: gli argomenti seguono le presenze della persona");
+    ok(dosX.competenze.length > 0 && dosX.attestato === null, "dossier: competenze dalle lezioni e nessun attestato inventato");
+    const primaC = TD.db.attestati.slice();
+    const aVecchio = { codice: "TD-2026-0300-0", cliente: cC.id, partecipante: "x", intestatario: "Anna Corso", data: "2026-03-01", livello: "Base", ore: 3, titolo: "Corso di prova", verifica: "https://danilodauria.github.io/tutor-digitale/verifica/#a=abc", tutor: "Danilo", revocato: { data: "2026-03-05", motivo: "Refuso", nuovo: "TD-2026-0301-1" } };
+    TD.db.attestati.push(aVecchio, { codice: "TD-2026-0302-2", cliente: "altro-cliente", partecipante: "x", intestatario: "Anna Corso", data: "2026-03-01" });
+    const listaX = TD.attestatiPerAllievo(cC, "x");
+    const listaY = TD.attestatiPerAllievo(cC, "y");
+    ok(listaX.length === 1 && listaY.length === 0, "app Allievo: ogni persona riceve solo i propri attestati");
+    ok(listaX[0].codice === aVecchio.codice && listaX[0].revocato.nuovo === "TD-2026-0301-1" && listaX[0].intestatario === undefined, "app Allievo: codice, stato annullato e nuovo codice, senza nomi");
+    ok(TD.attestatiPerAllievo(cC, "").length === 1, "app Allievo: il kit di tutto il gruppo porta gli attestati del cliente");
+    const dopoRevoca = S.unisciAttestati([Object.assign({}, aVecchio, { revocato: { data: "2026-03-05", motivo: "Refuso", nuovo: "" } })], listaX);
+    ok(dopoRevoca.length === 1 && dopoRevoca[0].revocato.nuovo === "", "app Allievo: un nuovo kit aggiorna lo stato dello stesso codice");
+    ok(S.unisciAttestati([], listaX).length === 1, "app Allievo: senza attestati nel kit resta l'elenco già salvato (offline)");
+    const sporco = S.attestatoSicuro({ codice: "non-valido", verifica: "javascript:alert(1)" });
+    const sano = S.attestatoSicuro({ codice: "TD-2026-0400-4", verifica: "javascript:alert(1)", ore: "-5", revocato: { data: "ieri", nuovo: "x" } });
+    ok(sporco === null && sano && sano.verifica === "" && sano.ore === 0 && sano.revocato.data === "" && sano.revocato.nuovo === "", "app Allievo: codici e link pericolosi scartati, valori ripuliti");
+    const dosRev = TD.dossierPartecipante(cC, cC.partecipanti[0]);
+    ok(dosRev.attestato && dosRev.attestato.stato === "annullato" && dosRev.attestato.nuovo === "TD-2026-0301-1", "dossier: l'attestato annullato è indicato come tale, con il nuovo codice");
+    TD.db.attestati = primaC;
+    const docC = leggi("assets/js/views-documenti.js");
+    ok(docC.includes('TD.rotta("/chiudi-corso/:id"') && docC.includes("TD.checklistCorso") && docC.includes("Documento per l") && docC.includes("Dossier per partecipante") && docC.includes("Scarica tutti i dossier"), "chiusura corso: schermata con checklist, documento per l'ente e dossier");
+    ok(docC.includes("TD.relazioneCorso") && docC.includes("TD.dossierPartecipante") && docC.includes("Relazione di fine corso") && docC.includes("Registro delle presenze"), "chiusura corso: relazione e registro nel PDF dell'ente");
+    ok(leggi("assets/js/views-clienti.js").includes("#/chiudi-corso/") && leggi("assets/js/views-clienti.js").includes("Chiudi il corso"), "chiusura corso: il pulsante è nella scheda cliente");
+    ok(leggi("assets/js/views-allievi.js").includes("attestati: TD.attestatiPerAllievo"), "app Allievo: il kit porta gli attestati");
+    const appA = leggi("assets/js/app-allievo.js");
+    ok(appA.includes("unisciAttestati") && appA.includes('TD.rotta("/attestati"') && appA.includes('TD.rotta("/attestato/:codice"') && appA.includes("TD.qr.svg") && appA.includes("annullato"), "app Allievo: elenco, dettaglio con QR e stato annullato");
+    ok(appA.includes("I miei attestati") && appA.includes("#/attestati") && appA.includes("attestati.length"), "app Allievo: gli attestati sono in home e nel profilo");
+  }
+
   /* 19. sincronizzazione: unione di due archivi (13) */
   {
     const base = () => ({ clienti: [], documenti: [], attestati: [], percorsiMisura: [], schermate: [], personali: { lezioni: [], domande: [] }, profilo: { nome: "D" }, listino: [], eliminati: [], _oggetti: {} });

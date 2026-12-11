@@ -517,6 +517,7 @@
         '<div class="head-actions">' +
           '<button class="btn ' + (attivo ? "btn-ok" : "btn-primary") + '" id="attiva">' + I(attivo ? "check" : "play") + (attivo ? "In lezione ora" : "Inizia la lezione") + "</button>" +
           '<a class="btn" href="#/chiudi-lezione/' + c.id + '">' + I("check") + "Chiudi la lezione</a>" +
+          (((c.partecipanti || []).length > 1 || c.tipo === "ente") ? '<a class="btn" href="#/chiudi-corso/' + c.id + '">' + I("layers") + "Chiudi il corso</a>" : "") +
           '<button class="btn" id="esportaDati" title="Scarica i dati di questo cliente in un file leggibile">' + I("download") + "Esporta dati</button>" +
           '<a class="btn" href="#/cliente/' + c.id + '/modifica">' + I("pen") + "Modifica</a>" +
           '<a class="btn" href="#/casella/' + c.id + '">' + I("lock") + "Casella</a>" +
@@ -561,6 +562,7 @@
           azione("#/quiz", "quiz", "Quiz", "Il risultato si salva qui") +
           azione("#/attestato/" + c.id, "award", "Attestato finale", "PDF stampabile con competenze e codice") +
           ((c.partecipanti || []).length > 1 ? azione("#/attestati-gruppo/" + c.id, "award", "Attestati del gruppo", "Un PDF con una pagina per partecipante") : "") +
+          (((c.partecipanti || []).length > 1 || c.tipo === "ente") ? azione("#/chiudi-corso/" + c.id, "layers", "Chiudi il corso", "Checklist, relazione per l'ente e dossier") : "") +
           azione("#/preventivo?cliente=" + c.id, "euro", "Preventivo o ricevuta", "Dal listino, numerazione automatica") +
           azione("#/cliente/" + c.id + "?tab=allievo", "upload", "App allievo e compiti a distanza", "Kit personalizzato, correzione automatica") +
         "</div></section>" +
