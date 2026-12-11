@@ -214,6 +214,8 @@ window.TD = window.TD || {};
     for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
     return u;
   }
+  /* qualità delle immagini nel PDF: alta per la stampa, leggera per l'invio */
+  TD.qualitaPdf = function (leggero) { return leggero ? 0.62 : 0.9; };
   TD.pdfDaCanvas = function (canvases, info) {
     const enc = new TextEncoder();
     const parti = []; let len = 0; const off = [];
@@ -239,7 +241,7 @@ window.TD = window.TD || {};
     canvases.forEach(function (c, i) {
       const land = c.width > c.height;
       const W = land ? PT.h : PT.w, H = land ? PT.w : PT.h;
-      const jpg = b64bytes(c.toDataURL("image/jpeg", 0.9));
+      const jpg = b64bytes(c.toDataURL("image/jpeg", TD.qualitaPdf(!!(info && info.leggero))));
       const p = 4 + i * 3;
       obj(p, function () {
         add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + W.toFixed(2) + " " + H.toFixed(2) + "] /Resources << /XObject << /Im" + i + " " + (p + 2) + " 0 R >> >> /Contents " + (p + 1) + " 0 R >>");

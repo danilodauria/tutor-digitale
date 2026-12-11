@@ -427,6 +427,41 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     ok(doc.includes('TD.rotta("/attestati-gruppo/:id"') && doc.includes("statistichePartecipante") && doc.includes("preparaAttestatiGruppo"), "attestati gruppo: percorso e dati condivisi con l'attestato singolo");
     ok(doc.includes("id=\"prevB\"") && doc.includes("Rilascia") && doc.includes("QR di verifica"), "attestati gruppo: anteprima, rilascio e QR nell'interfaccia");
     ok(leggi("assets/js/views-clienti.js").includes("#/attestati-gruppo/"), "attestati gruppo: link dalla scheda cliente");
+    const riep = TD.riepilogoAttestati(recs);
+    ok(riep.numero === 2 && riep.livello === TD.livello(1).nome && riep.ore === 8, "attestati gruppo: il riepilogo dice quanti attestati, il livello e le ore totali");
+    ok(riep.voci.length === 2 && riep.voci[0].nome === "Anna Prova" && riep.voci[0].ore === 4.5 && riep.voci[1].ore === 3.5, "attestati gruppo: il riepilogo mostra ogni persona con le sue ore");
+    ok(riep.testo.indexOf("Anna Prova") >= 0 && riep.testo.indexOf("4,5 ore") >= 0 && riep.testo.indexOf("Bruno Prova") >= 0, "attestati gruppo: il riepilogo è leggibile");
+    ok(TD.riepilogoAttestati([]).numero === 0 && TD.riepilogoAttestati([]).testo === "", "attestati gruppo: nessun partecipante, nessun riepilogo");
+    ok(doc.includes("TD.riepilogoAttestati") && doc.includes("id=\"confB\"") && doc.includes("Confermo e rilascio") && doc.includes("id=\"confSi\""), "attestati gruppo: la conferma mostra il riepilogo e chiede un secondo clic");
+    const blocco = doc.slice(doc.indexOf("f.onsubmit = function (e) {", doc.indexOf('TD.rotta("/attestati-gruppo/:id"')), doc.indexOf("function attestatoCanvas"));
+    ok(blocco.length > 0 && blocco.includes("mostraConferma(recs)") && blocco.indexOf("TD.db.attestati.push") < 0, "attestati gruppo: il modulo non rilascia al primo clic");
+    const an3 = TD.controlloLotto(cG, ["p1", "p2", "p3"]);
+    ok(an3.length === 2 && an3[0].partecipante === "p3" && an3[0].tipo === "ore" && an3[1].tipo === "quiz", "controllo lotto: 0 ore e nessun quiz segnalati sulla persona giusta");
+    ok(TD.controlloLotto(cG, ["p1", "p2"]).length === 0, "controllo lotto: chi ha ore e quiz non produce segnalazioni");
+    ok(TD.controlloLotto(cG, []).length === 0, "controllo lotto: nessun partecipante scelto, nessun controllo");
+    const cOmo = { id: "prova-omo", partecipanti: [{ id: "a", nome: "Anna Prova" }, { id: "b", nome: "anna prova" }], registro: [], completate: [], quiz: [] };
+    const anOmo = TD.controlloLotto(cOmo, ["a", "b"]).filter((x) => x.tipo === "nome");
+    ok(anOmo.length === 2 && anOmo[0].nome !== anOmo[1].nome, "controllo lotto: il nome doppio è segnalato su entrambe le persone");
+    const primaA = TD.db.attestati.slice();
+    TD.db.attestati.push({ codice: "TD-2026-0099-1", cliente: cG.id, partecipante: "p1", intestatario: "Anna Prova", data: "2026-11-20" });
+    const anGia = TD.controlloLotto(cG, ["p1"]).filter((x) => x.tipo === "gia");
+    ok(anGia.length === 1 && anGia[0].testo.indexOf("TD-2026-0099-1") >= 0, "controllo lotto: l'attestato già emesso è segnalato con il codice");
+    TD.db.attestati = primaA;
+    ok(TD.controlloLotto(cG, ["p1"]).length === 0, "controllo lotto: senza attestati emessi la persona torna pulita");
+    ok(doc.includes("TD.controlloLotto") && doc.includes("segnalazioni da controllare") && doc.includes("Confermo lo stesso e rilascio") && doc.includes("confCorreggi"), "controllo lotto: segnalazioni nel riepilogo e possibilità di correggere");
+    const pdfSrc = leggi("assets/js/pdf.js");
+    ok(TD.qualitaPdf(true) === 0.62 && TD.qualitaPdf(false) === 0.9 && TD.qualitaPdf(true) < TD.qualitaPdf(false), "PDF: qualità leggera più bassa di quella alta");
+    ok(pdfSrc.includes("TD.qualitaPdf") && pdfSrc.includes("info.leggero"), "PDF: la qualità scelta arriva alla creazione del file");
+    const att1 = { codice: "TD-2026-0100-0", cliente: cG.id, partecipante: "p1", intestatario: "Anna Prova", data: "2026-11-20", livello: TD.livello(1).nome, ore: 5, verifica: "https://esempio/verifica", pubblico: false };
+    const primaP = TD.db.attestati.slice();
+    TD.db.attestati.push(att1);
+    ok(TD.attestatoDi(cG, cG.partecipanti[0]) === att1 && TD.attestatoDi(cG, { id: "x", nome: "Anna Prova" }) === att1, "pagina singola: l'attestato si trova per id o per nome");
+    ok(TD.attestatoDi({ id: "altro" }, cG.partecipanti[0]) === null, "pagina singola: un altro cliente non vede l'attestato");
+    const rr1 = TD.recordDaAttestato(cG, cG.partecipanti[0], att1);
+    ok(rr1 && rr1.codice === att1.codice && rr1.verifica === att1.verifica && rr1.ore === 5 && rr1.intestatario === "Anna Prova", "pagina singola: riusa codice, firma e ore dell'attestato emesso");
+    ok(rr1.competenze && rr1.competenze.length > 0 && rr1.titolo && rr1.livello === att1.livello, "pagina singola: ricostruisce anche titolo, livello e competenze");
+    TD.db.attestati = primaP;
+    ok(doc.includes("pdfLeggero") && doc.includes("Scarica la pagina") && doc.includes("data-scarica") && doc.includes("TD.recordDaAttestato") && doc.indexOf("leggero: qualita()") > 0, "attestati gruppo: PDF leggero e pagina singola nell'interfaccia");
   }
 
   /* 17. editor: lezioni e domande proprie (8) */

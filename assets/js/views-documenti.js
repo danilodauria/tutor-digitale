@@ -267,6 +267,79 @@
     });
   };
 
+  /* controlli prima del rilascio: 0 ore, nessun quiz, nome doppio, già attestato */
+  TD.controlloLotto = function (c, ids) {
+    c = c || {};
+    const scelti = Array.isArray(ids) ? ids : (c.partecipanti || []).map(function (p) { return p.id; });
+    const tutti = c.partecipanti || [];
+    const conta = {};
+    tutti.forEach(function (p) { const k = chiaveNome(p.nome); conta[k] = (conta[k] || 0) + 1; });
+    const attestati = TD.db.attestati || [];
+    const fuori = [];
+    tutti.forEach(function (p) {
+      if (scelti.indexOf(p.id) < 0) return;
+      const st = TD.statistichePartecipante(c, p);
+      if (!(st.ore > 0)) fuori.push({ partecipante: p.id, nome: p.nome, tipo: "ore", testo: "0 ore dal registro" });
+      if (st.quiz == null) fuori.push({ partecipante: p.id, nome: p.nome, tipo: "quiz", testo: "nessun quiz" });
+      if (conta[chiaveNome(p.nome)] > 1) fuori.push({ partecipante: p.id, nome: p.nome, tipo: "nome", testo: "nome uguale a un altro partecipante" });
+      const gia = attestati.find(function (a) {
+        return a.cliente === c.id && (a.partecipante === p.id || chiaveNome(a.intestatario) === chiaveNome(p.nome));
+      });
+      if (gia) fuori.push({ partecipante: p.id, nome: p.nome, tipo: "gia", testo: "già attestato (" + gia.codice + ")" });
+    });
+    return fuori;
+  };
+
+  /* attestato già emesso per una persona del gruppo, se esiste */
+  TD.attestatoDi = function (c, p) {
+    c = c || {}; p = p || {};
+    return (TD.db.attestati || []).find(function (a) {
+      return a.cliente === c.id && (a.partecipante === p.id || chiaveNome(a.intestatario) === chiaveNome(p.nome));
+    }) || null;
+  };
+  /* ricostruisce i dati di un attestato emesso per ristampare la sua pagina */
+  TD.recordDaAttestato = function (c, p, a) {
+    if (!a) return null;
+    const liv = TD.LIVELLI.find(function (l) { return l.nome === a.livello; });
+    const r = TD.preparaAttestatiGruppo(c, [p.id], {
+      titolo: a.titolo || "Percorso di competenze digitali",
+      livello: liv ? liv.id : null,
+      luogo: a.luogo || ((TD.db.profilo.citta || "") + ", " + TD.dataLunga(a.data || TD.oggi()))
+    })[0];
+    if (!r) return null;
+    r.codice = a.codice;
+    r.verifica = a.verifica || "";
+    r.data = a.data || r.data;
+    if (a.ore != null) r.ore = Number(a.ore) || 0;
+    if (a.intestatario) r.intestatario = a.intestatario;
+    if (a.livello) r.livello = a.livello;
+    if (a.dal) r.dal = a.dal;
+    if (a.al) r.al = a.al;
+    if (a.esito) r.esito = a.esito;
+    return r;
+  };
+
+  /* riepilogo da mostrare prima del rilascio: chi, quante ore, quale livello */
+  TD.riepilogoAttestati = function (recs) {
+    recs = recs || [];
+    const oreTxt = function (n) {
+      const v = Math.round((Number(n) || 0) * 10) / 10;
+      return String(v).replace(".", ",") + (v === 1 ? " ora" : " ore");
+    };
+    const tot = Math.round(recs.reduce(function (s, r) { return s + (Number(r.ore) || 0); }, 0) * 10) / 10;
+    return {
+      numero: recs.length,
+      ore: tot,
+      oreTesto: oreTxt(tot),
+      livello: recs[0] ? recs[0].livello : "",
+      voci: recs.map(function (r) {
+        const ore = Number(r.ore) || 0;
+        return { partecipante: r.partecipante, nome: r.intestatario, ore: ore, livello: r.livello, oreTesto: oreTxt(ore) };
+      }),
+      testo: recs.map(function (r) { return r.intestatario + " · " + oreTxt(r.ore) + " · " + r.livello; }).join("\n")
+    };
+  };
+
   TD.rotta("/attestato/:id", function (app, p) {
     const c = TD.cliente(p.id);
     if (!c) { TD.vai("#/clienti"); return; }
@@ -350,10 +423,7 @@
     const luogo = (TD.db.profilo.citta || "") + ", " + TD.dataLunga(TD.oggi());
     const voci = partecipanti.map(function (x) {
       const st = TD.statistichePartecipante(c, x);
-      const gia = (TD.db.attestati || []).find(function (a) {
-        return a.cliente === c.id && (a.partecipante === x.id || chiaveNome(a.intestatario) === chiaveNome(x.nome));
-      }) || null;
-      return { p: x, st: st, gia: gia };
+      return { p: x, st: st, gia: TD.attestatoDi(c, x) };
     });
     app.innerHTML = TD.intest("Attestati del gruppo · " + E(TD.nomeCliente(c)), "Un attestato per partecipante, con ore e presenze prese dal registro. Controlla l'anteprima, scegli chi include e scarica un PDF con una pagina per persona: ogni attestato ha un codice e un QR verificabile.") +
       '<div class="wrap"><div class="grid-2 att-grid">' +
@@ -361,16 +431,17 @@
           '<label class="field"><span>Titolo del percorso</span><input name="titolo" value="Percorso di competenze digitali"></label>' +
           '<div class="grid-2"><label class="field"><span>Livello raggiunto</span><select name="livello">' + TD.LIVELLI.map(function (l) { return '<option value="' + l.id + '"' + (l.id === livMax ? " selected" : "") + ">" + E(l.nome) + "</option>"; }).join("") + '</select></label>' +
             '<label class="field"><span>Luogo e data di rilascio</span><input name="luogo" value="' + E(luogo) + '"></label></div>' +
-          '<p class="muted text-small">' + I("info") + " Ore, presenze e media dei quiz arrivano dal registro della scheda cliente; le lezioni pianificate non contano. Chi non ha presenze registrate compare con 0 ore: controlla le presenze prima di rilasciare.</p>" +
+          '<p class="muted text-small">' + I("info") + " Ore, presenze e media dei quiz arrivano dal registro della scheda cliente; le lezioni pianificate non contano. Chi non ha presenze registrate compare con 0 ore. Prima del rilascio un controllo segnala chi ha 0 ore, chi non ha quiz, i nomi doppi e gli attestati già emessi.</p>" +
           '<div class="table-wrap"><table class="table"><thead><tr><th>Includi</th><th>Partecipante</th><th>Ore</th><th>Incontri</th><th>Quiz</th><th>Attestato</th></tr></thead><tbody>' +
             voci.map(function (v) {
-              return '<tr data-part="' + E(v.p.id) + '"><td><input type="checkbox" name="partecipanti" data-multi="1" value="' + E(v.p.id) + '" checked aria-label="Includi ' + E(v.p.nome) + '"></td><td><strong>' + E(v.p.nome) + '</strong>' + (v.gia ? '<br><span class="pill ok">' + I("check") + "già attestato</span>" : "") + '</td><td>' + v.st.ore.toLocaleString("it-IT", { maximumFractionDigits: 1 }) + '</td><td>' + v.st.incontri + '</td><td>' + (v.st.quiz == null ? "—" : v.st.quiz + "%") + '</td><td class="att-cod">' + (v.gia ? "<strong>" + E(v.gia.codice) + "</strong>" : '<span class="muted">—</span>') + '</td></tr>';
+              return '<tr data-part="' + E(v.p.id) + '"><td><input type="checkbox" name="partecipanti" data-multi="1" value="' + E(v.p.id) + '" checked aria-label="Includi ' + E(v.p.nome) + '"></td><td><strong>' + E(v.p.nome) + '</strong>' + (v.gia ? '<br><span class="pill ok">' + I("check") + "già attestato</span>" : "") + '</td><td>' + v.st.ore.toLocaleString("it-IT", { maximumFractionDigits: 1 }) + '</td><td>' + v.st.incontri + '</td><td>' + (v.st.quiz == null ? "—" : v.st.quiz + "%") + '</td><td class="att-cod">' + (v.gia ? "<strong>" + E(v.gia.codice) + "</strong>" + bottonePagina(v.p.id) : '<span class="muted">—</span>') + '</td></tr>';
             }).join("") +
           '</tbody></table></div>' +
           '<div class="grid-2"><label class="check"><input type="checkbox" id="selTutti" checked> Seleziona tutti</label><label class="field"><span>Anteprima di</span><select id="prevScelta"></select></label></div>' +
+          '<label class="check"><input type="checkbox" id="pdfLeggero" checked> PDF leggero per l\'invio: immagini più compresse, circa un terzo in meno. Togli la spunta per la qualità alta, migliore in stampa.</label>' +
           '<div id="esitoB"></div>' +
           '<div class="actions"><button class="btn btn-primary" type="submit" id="rilasciaB">' + I("award") + "Rilascia gli attestati</button><button class='btn' type='button' id='stampaB'>" + I("print") + "Stampa anteprima</button></div>" +
-          '<p class="muted text-small">' + I("lock") + ' Il PDF contiene una pagina per partecipante. Al rilascio ogni attestato riceve un codice progressivo e un QR firmato con la tua chiave; il registro pubblico non viene toccato.</p>' +
+          '<p class="muted text-small">' + I("lock") + ' Il PDF contiene una pagina per partecipante. Prima del rilascio vedi un riepilogo con partecipanti, ore e livello: il lotto parte solo dopo la tua conferma. Al rilascio ogni attestato riceve un codice progressivo e un QR firmato con la tua chiave; il registro pubblico non viene toccato.</p>' +
         '</form>' +
         '<div><div class="doc-preview land" id="prevB"></div><p class="muted text-small" id="notaB">L\'anteprima usa un codice segnaposto: al rilascio compare il codice definitivo con il QR di verifica.</p><p class="muted text-small">L\'attestato è un documento privato di frequenza e verifica delle competenze, con riferimento al quadro europeo DigComp 2.2: non è un titolo di studio né una certificazione con valore legale.</p></div>' +
       '</div></div>';
@@ -385,6 +456,8 @@
       return Array.prototype.slice.call(f.querySelectorAll('input[name="partecipanti"]:checked')).map(function (x) { return x.value; });
     }
     function partecipante(id) { return partecipanti.find(function (x) { return x.id === id; }); }
+    function bottonePagina(id) { return '<br><button class="btn btn-sm" type="button" data-scarica="' + E(id) + '">' + I("download") + "Scarica la pagina</button>"; }
+    function qualita() { return !!document.getElementById("pdfLeggero").checked; }
     function dati(r) {
       return { codice: r.codice, intestatario: r.intestatario, titolo: r.titolo, livello: r.livelloId, ore: r.ore, percorsi: r.percorsi, competenze: r.competenze, dal: r.dal, al: r.al, esito: r.esito, luogo: r.luogo, verifica: r.verifica || "" };
     }
@@ -412,6 +485,7 @@
     function anteprima() {
       clearTimeout(timer);
       timer = setTimeout(function () {
+        annullaConferma();
         const r = recordAnteprima();
         if (!r) { prev.innerHTML = '<p class="muted">Scegli almeno un partecipante per vedere l\'anteprima.</p>'; nota.textContent = ""; return; }
         TD.immagine(TD.db.profilo.firma).then(function (firma) { TD.anteprima(prev, [attestatoCanvas(dati(r), firma)]); });
@@ -432,17 +506,61 @@
     aggiornaScelte();
     anteprima();
 
+    /* una sola pagina, già emessa: la ricostruisce dal codice e la scarica */
+    f.querySelector("tbody").addEventListener("click", function (e) {
+      const b = e.target.closest("[data-scarica]");
+      if (!b) return;
+      const p2 = partecipante(b.getAttribute("data-scarica"));
+      const a = p2 && TD.attestatoDi(c, p2);
+      if (!a) { TD.toast("Rilascia prima il lotto: la pagina arriva dall'attestato emesso."); return; }
+      const r = TD.recordDaAttestato(c, p2, a);
+      if (!r) { TD.toast("Non riesco a ricostruire l'attestato."); return; }
+      b.disabled = true;
+      TD.immagine(TD.db.profilo.firma).then(function (firma) {
+        TD.scaricaPdf([attestatoCanvas(dati(r), firma)], "attestato-" + TD.nomeFile(r.intestatario) + "-" + a.codice + ".pdf", { titolo: "Attestato " + r.intestatario, leggero: qualita() });
+        b.disabled = false;
+      });
+    });
     document.getElementById("stampaB").onclick = function () {
       const r = recordAnteprima();
       if (!r) { TD.toast("Scegli almeno un partecipante."); return; }
       TD.immagine(TD.db.profilo.firma).then(function (firma) { TD.stampa([attestatoCanvas(dati(r), firma)]); });
     };
-    f.onsubmit = function (e) {
-      e.preventDefault();
-      const ids = scelte();
-      if (!ids.length) { TD.toast("Scegli almeno un partecipante."); return; }
-      const recs = TD.preparaAttestatiGruppo(c, ids, { titolo: f.elements.titolo.value, livello: Number(f.elements.livello.value), luogo: f.elements.luogo.value });
-      if (!recs.length) { TD.toast("Nessun partecipante da attestare."); return; }
+    /* il rilascio parte solo dopo un secondo clic sul riepilogo, con i controlli in vista */
+    function mostraConferma(recs) {
+      const r = TD.riepilogoAttestati(recs);
+      const an = TD.controlloLotto(c, recs.map(function (x) { return x.partecipante; }));
+      const perPersona = {};
+      an.forEach(function (a) { (perPersona[a.partecipante] = perPersona[a.partecipante] || []).push(a); });
+      const etichetta = { ore: "0 ore", quiz: "nessun quiz", nome: "nome doppio", gia: "già attestato" };
+      esito.innerHTML = '<div class="note-box" id="confB">' + I("info") + '<div>' +
+        '<strong>Confermi il rilascio di ' + r.numero + (r.numero === 1 ? " attestato" : " attestati") + '?</strong>' +
+        '<p class="muted text-small">Livello: ' + E(r.livello) + " · Ore totali dal registro: " + E(r.oreTesto) +
+          (an.length ? " · <strong>" + an.length + (an.length === 1 ? " segnalazione da controllare" : " segnalazioni da controllare") + "</strong>" : "") + '</p>' +
+        '<ul class="list">' + r.voci.map(function (v) {
+          const seg = (perPersona[v.partecipante] || []).map(function (a) { return '<span class="pill warn">' + E(etichetta[a.tipo] || a.testo) + "</span>"; }).join(" ");
+          return "<li><span>" + E(v.nome) + (seg ? " " + seg : "") + '</span><strong>' + E(v.oreTesto) + "</strong></li>";
+        }).join("") + '</ul>' +
+        (an.length ? '<p class="muted text-small">Togli la spunta a chi non va attestato, oppure correggi presenze e quiz nella scheda del cliente, poi riprova. Se vai avanti, gli attestati vengono emessi lo stesso.</p>' : "") +
+        '<div class="actions"><button class="btn btn-primary" type="button" id="confSi">' + I("check") +
+          (an.length ? "Confermo lo stesso e rilascio" : "Confermo e rilascio") + '</button>' +
+          (an.length ? '<button class="btn" type="button" id="confCorreggi">Correggi la selezione</button>' : '<button class="btn" type="button" id="confNo">Annulla</button>') +
+        '</div></div></div>';
+      const si = document.getElementById("confSi");
+      si.onclick = function () { annullaConferma(); rilascia(recs); };
+      const no = document.getElementById("confNo");
+      if (no) no.onclick = annullaConferma;
+      const correggi = document.getElementById("confCorreggi");
+      if (correggi) correggi.onclick = function () {
+        annullaConferma();
+        const tabella = f.querySelector(".table-wrap");
+        if (tabella) tabella.scrollIntoView({ block: "center" });
+        const caselle = f.querySelectorAll('input[name="partecipanti"]');
+        for (let i = 0; i < caselle.length; i++) if (caselle[i].value === an[0].partecipante) { caselle[i].focus(); break; }
+      };
+    }
+    function annullaConferma() { esito.innerHTML = ""; }
+    function rilascia(recs) {
       const testo = bottone.innerHTML;
       bottone.disabled = true; bottone.textContent = "Preparo i PDF…";
       Promise.all([TD.immagine(TD.db.profilo.firma), TD.chiaviTutor().catch(function () { return null; })]).then(function (r) {
@@ -456,12 +574,12 @@
           recs.forEach(function (rec) { TD.db.attestati.push(rec); });
           TD.salva();
           const pagine = recs.map(function (rec) { return attestatoCanvas(dati(rec), firma); });
-          TD.scaricaPdf(pagine, "attestati-" + TD.nomeFile(TD.nomeCliente(c)) + "-" + TD.oggi() + ".pdf", { titolo: "Attestati · " + TD.nomeCliente(c) });
+          TD.scaricaPdf(pagine, "attestati-" + TD.nomeFile(TD.nomeCliente(c)) + "-" + TD.oggi() + ".pdf", { titolo: "Attestati · " + TD.nomeCliente(c), leggero: qualita() });
           recs.forEach(function (rec) {
             Array.prototype.slice.call(f.querySelectorAll("tr[data-part]")).forEach(function (tr) {
               if (tr.getAttribute("data-part") !== rec.partecipante) return;
               const cella = tr.querySelector(".att-cod");
-              if (cella) cella.innerHTML = '<span class="pill ok">' + I("check") + E(rec.codice) + "</span>";
+              if (cella) cella.innerHTML = '<span class="pill ok">' + I("check") + E(rec.codice) + "</span>" + bottonePagina(rec.partecipante);
             });
           });
           esito.innerHTML = '<div class="note-box">' + I("check") + '<div><strong>' + recs.length + (recs.length === 1 ? " attestato pronto" : " attestati pronti") + '</strong>: PDF scaricato con una pagina per partecipante. Codici: ' + recs.slice(0, 6).map(function (rec) { return "<strong>" + E(rec.codice) + "</strong>"; }).join(", ") + (recs.length > 6 ? " e altri " + (recs.length - 6) : "") + ".</div></div>";
@@ -469,6 +587,14 @@
         });
       }).catch(function () { TD.toast("Non riesco a preparare gli attestati: riprova."); })
         .then(function () { bottone.disabled = false; bottone.innerHTML = testo; });
+    }
+    f.onsubmit = function (e) {
+      e.preventDefault();
+      const ids = scelte();
+      if (!ids.length) { TD.toast("Scegli almeno un partecipante."); return; }
+      const recs = TD.preparaAttestatiGruppo(c, ids, { titolo: f.elements.titolo.value, livello: Number(f.elements.livello.value), luogo: f.elements.luogo.value });
+      if (!recs.length) { TD.toast("Nessun partecipante da attestare."); return; }
+      mostraConferma(recs);
     };
   });
 
