@@ -8,7 +8,7 @@ window.TD = window.TD || {};
 (function () {
   "use strict";
 
-  TD.VERSIONE = "1.18.0";
+  TD.VERSIONE = "1.19.0";
   TD.MODO = TD.MODO || "tutor";
   const KEY = TD.MODO === "allievo" ? "tutor-digitale-allievo:v1:db" : "tutor-digitale:v1:db";
   TD.CHIAVE = KEY;
@@ -19,6 +19,37 @@ window.TD = window.TD || {};
   const KEY_MINUTI = KEY + ":minuti";
   const GIRI_ARCHIVIO = 310000;
   let bloccato = false;
+
+  /* ------------------------------------------------------------ sicurezza dei dati che arrivano da fuori
+     (kit, risposte, casella, aula, file importati): niente chiavi che toccano i prototipi, identificativi
+     solo alfanumerici, indirizzi «data:» solo dei tipi attesi, testi di lunghezza ragionevole.
+     Servono già all'avvio per rileggere l'archivio locale. */
+  const CHIAVI_VIETATE = { "__proto__": 1, "constructor": 1, "prototype": 1 };
+  TD.idOk = function (s) { return typeof s === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(s) && !CHIAVI_VIETATE[s]; };
+  const TIPI_DATI = /^data:(image\/(png|jpeg|gif|webp)|application\/(pdf|json|octet-stream|zip|vnd\.[a-z0-9.+-]+|msword)|text\/plain|audio\/(mpeg|mp4|ogg|webm|wav)|video\/(mp4|webm))(;[a-z]+=[A-Za-z0-9._-]+)*;base64,[A-Za-z0-9+\/]*={0,2}$/;
+  TD.urlDati = function (s, soloImmagini) {
+    s = typeof s === "string" ? s : "";
+    if (s.length > 12 * 1024 * 1024 || !TIPI_DATI.test(s)) return "";
+    if (soloImmagini && !/^data:image\//.test(s)) return "";
+    return s;
+  };
+  const CAMPI_ID = { id: 1, clienteId: 1, partecipante: 1, consegnaId: 1, lezione: 1, cliente: 1 };
+  TD.pulisci = function (v, profondita) {
+    profondita = profondita || 0;
+    if (profondita > 40) return null;
+    if (typeof v === "string") return v.length > 2e7 ? v.slice(0, 2e7) : v;
+    if (Array.isArray(v)) return v.slice(0, 20000).map(function (x) { return TD.pulisci(x, profondita + 1); });
+    if (!v || typeof v !== "object") return typeof v === "number" && !isFinite(v) ? 0 : v;
+    const o = {};
+    Object.keys(v).forEach(function (k) {
+      if (CHIAVI_VIETATE[k]) return;
+      let x = TD.pulisci(v[k], profondita + 1);
+      if (CAMPI_ID[k] && x != null && x !== "" && typeof x !== "object") { x = String(x); if (!TD.idOk(x)) x = "x" + Array.from(x).reduce(function (h, ch) { return (h * 31 + ch.charCodeAt(0)) >>> 0; }, 7).toString(36); }
+      o[k] = x;
+    });
+    return o;
+  };
+  TD.jsonSicuro = function (testo) { return TD.pulisci(JSON.parse(testo)); };
 
   /* ------------------------------------------------------------ archivio */
   function vuoto() {
@@ -187,11 +218,34 @@ window.TD = window.TD || {};
         const json = attesaScrittura; attesaScrittura = null;
         await scriviCifrato(json);
       }
+      if (TD.backupAuto && typeof TD.backupAuto.programma === "function") TD.backupAuto.programma();
     }).catch(function (e) { TD.toast(e.message || "Non riesco a salvare l'archivio cifrato."); });
   }
   TD.attendiSalvataggio = function () { return codaScrittura; };
   TD.archivioAttivo = function () { return TD.MODO !== "allievo" && !!localStorage.getItem(KEY_CIFRATO); };
+  TD.eBustaArchivio = function (obj) { return !!(obj && obj.formato === FORMATO_ARCHIVIO && obj.dati && obj.kdf && obj.cifra); };
   TD.archivioBloccato = function () { return TD.MODO !== "allievo" && bloccato; };
+  function avvisaBackupAuto() {
+    if (TD.backupAuto && typeof TD.backupAuto.dopoAccesso === "function") {
+      try { Promise.resolve(TD.backupAuto.dopoAccesso()).catch(function () {}); } catch (e) {}
+    }
+  }
+  /* ripristina una copia automatica dell'archivio protetto: sostituisce la busta e ricarica */
+  TD.importaBustaArchivio = async function (busta) {
+    if (TD.MODO === "allievo") throw new Error("Funzione solo del programma del tutor.");
+    if (!TD.eBustaArchivio(busta)) throw new Error("Non è una copia valida dell'archivio protetto.");
+    try { await codaScrittura; } catch (e) {}
+    attesaScrittura = null;
+    try {
+      localStorage.setItem(KEY_CIFRATO, JSON.stringify(busta));
+      localStorage.removeItem(KEY);
+    } catch (e) { throw new Error("Spazio del browser pieno: esporta un backup e libera spazio."); }
+    chiaveArchivio = null; chiaveMaestra = null; chiaveBusta = null; recuperoBusta = null; bloccato = true;
+    fermaTimerBlocco();
+    TD.db = vuoto();
+    try { if (typeof location !== "undefined" && typeof location.reload === "function") location.reload(); } catch (e) {}
+    return true;
+  };
   /* i minuti stanno anche in una chiave semplice (non sono dati personali):
      così il valore resta giusto anche se l'ultimo salvataggio cifrato è in corso */
   function minutiPreferiti() {
@@ -318,6 +372,7 @@ window.TD = window.TD || {};
       await scriviCifrato(JSON.stringify(TD.db));
       localStorage.removeItem(KEY);
       bloccato = false; avviaTimerBlocco();
+      avvisaBackupAuto();
       return true;
     } catch (e) {
       chiaveArchivio = vecchiaChiave; chiaveMaestra = vecchiaMaestra; chiaveBusta = vecchiaBusta; recuperoBusta = vecchiaRec;
@@ -332,6 +387,7 @@ window.TD = window.TD || {};
     saleArchivio = r.sale; giriArchivio = r.giri;
     bloccato = false;
     TD.applicaPersonali(); avviaTimerBlocco();
+    avvisaBackupAuto();
     return true;
   };
   TD.bloccaArchivio = async function () {
@@ -441,6 +497,7 @@ window.TD = window.TD || {};
     saleArchivio = w.sale; giriArchivio = w.giri;
     bloccato = false;
     TD.applicaPersonali(); avviaTimerBlocco();
+    avvisaBackupAuto();
     return true;
   };
 
@@ -512,35 +569,6 @@ window.TD = window.TD || {};
       return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
     });
   };
-  /* ------------------------------------------------------------ sicurezza dei dati che arrivano da fuori
-     (kit, risposte, casella, aula, file importati): niente chiavi che toccano i prototipi, identificativi
-     solo alfanumerici, indirizzi «data:» solo dei tipi attesi, testi di lunghezza ragionevole */
-  const CHIAVI_VIETATE = { "__proto__": 1, "constructor": 1, "prototype": 1 };
-  TD.idOk = function (s) { return typeof s === "string" && /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,79}$/.test(s) && !CHIAVI_VIETATE[s]; };
-  const TIPI_DATI = /^data:(image\/(png|jpeg|gif|webp)|application\/(pdf|json|octet-stream|zip|vnd\.[a-z0-9.+-]+|msword)|text\/plain|audio\/(mpeg|mp4|ogg|webm|wav)|video\/(mp4|webm))(;[a-z]+=[A-Za-z0-9._-]+)*;base64,[A-Za-z0-9+\/]*={0,2}$/;
-  TD.urlDati = function (s, soloImmagini) {
-    s = typeof s === "string" ? s : "";
-    if (s.length > 12 * 1024 * 1024 || !TIPI_DATI.test(s)) return "";
-    if (soloImmagini && !/^data:image\//.test(s)) return "";
-    return s;
-  };
-  const CAMPI_ID = { id: 1, clienteId: 1, partecipante: 1, consegnaId: 1, lezione: 1, cliente: 1 };
-  TD.pulisci = function (v, profondita) {
-    profondita = profondita || 0;
-    if (profondita > 40) return null;
-    if (typeof v === "string") return v.length > 2e7 ? v.slice(0, 2e7) : v;
-    if (Array.isArray(v)) return v.slice(0, 20000).map(function (x) { return TD.pulisci(x, profondita + 1); });
-    if (!v || typeof v !== "object") return typeof v === "number" && !isFinite(v) ? 0 : v;
-    const o = {};
-    Object.keys(v).forEach(function (k) {
-      if (CHIAVI_VIETATE[k]) return;
-      let x = TD.pulisci(v[k], profondita + 1);
-      if (CAMPI_ID[k] && x != null && x !== "" && typeof x !== "object") { x = String(x); if (!TD.idOk(x)) x = "x" + Array.from(x).reduce(function (h, ch) { return (h * 31 + ch.charCodeAt(0)) >>> 0; }, 7).toString(36); }
-      o[k] = x;
-    });
-    return o;
-  };
-  TD.jsonSicuro = function (testo) { return TD.pulisci(JSON.parse(testo)); };
   /* celle CSV: niente formule eseguite da Excel o Calc (=, +, -, @ all'inizio) */
   TD.csv = function (v) { let s = String(v == null ? "" : v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return '"' + s.replace(/"/g, '""') + '"'; };
 
@@ -627,6 +655,7 @@ window.TD = window.TD || {};
     euro: '<path d="M18 6.5A7 7 0 1 0 18 17.5M4 10h10M4 14h10"/>',
     bulb: '<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V16h8v-1.3A7 7 0 0 0 12 2Z"/>',
     lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
     mouse: '<rect x="6" y="2.5" width="12" height="19" rx="6"/><path d="M12 6v4"/>',
     keyboard: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
     hand: '<path d="M18 11V6a2 2 0 0 0-4 0v5M14 10V4a2 2 0 0 0-4 0v6M10 10.5V6a2 2 0 0 0-4 0v8a8 8 0 0 0 16 0v-3a2 2 0 0 0-4 0"/>',

@@ -71,7 +71,7 @@ const ctx = {
 };
 ctx.window = ctx; ctx.self = ctx; ctx.Blob = Blob;
 vm.createContext(ctx);
-["data-lezioni.js", "data-quiz.js", "data-documenti.js", "data-segni.js", "core.js", "pdf.js", "scambio.js", "views-lezioni.js", "views-quiz.js", "views-palestra.js", "views-clienti.js", "views-documenti.js", "views-altro.js", "views-allievi.js", "views-lavoro.js", "remoto.js", "qr.js", "relay.js", "fattura.js", "guide.js", "views-percorsi.js", "views-editor.js", "aula.js", "segni.js", "accessibilita.js", "sync.js", "casella.js", "assistente.js", "marchio.js"]
+["data-lezioni.js", "data-quiz.js", "data-documenti.js", "data-segni.js", "core.js", "pdf.js", "scambio.js", "backup-auto.js", "views-lezioni.js", "views-quiz.js", "views-palestra.js", "views-clienti.js", "views-documenti.js", "views-altro.js", "views-allievi.js", "views-lavoro.js", "remoto.js", "qr.js", "relay.js", "fattura.js", "guide.js", "views-percorsi.js", "views-editor.js", "aula.js", "segni.js", "accessibilita.js", "sync.js", "casella.js", "assistente.js", "marchio.js"]
   .forEach((f) => vm.runInContext(leggi("assets/js/" + f), ctx, { filename: f }));
 const TD = ctx.TD;
 
@@ -1058,6 +1058,140 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     if (rawPrima == null) delete store[chiave]; else store[chiave] = rawPrima;
     if (cifPrima == null) delete store[chiaveCifrata]; else store[chiaveCifrata] = cifPrima;
     delete store[chiave + ":minuti"];
+  }
+
+  /* 27-ter. backup automatico su una cartella scelta, con più copie e promemoria (39) */
+  {
+    const B = TD.backupAuto;
+    ok(!!B && typeof B.esegui === "function" && typeof B.scegliCartella === "function" && typeof B.avviso === "function", "backup automatico: modulo presente");
+    const chiave = TD.CHIAVE, chiaveCifrata = chiave + ":cifrato", chiaveConf = chiave + ":backup-auto";
+    const dbPrima = TD.db, rawPrima = store[chiave], cifPrima = store[chiaveCifrata], confPrima = store[chiaveConf];
+    const bustaFinta = JSON.stringify({ formato: "tutor-digitale-archivio", versione: 2, aggiornato: new Date().toISOString(),
+      kdf: { nome: "PBKDF2-SHA-256", giri: 310000, sale: "sale" }, cifra: { nome: "AES-GCM-256", iv: "iv" }, dati: "Y2l2" });
+    store[chiaveCifrata] = bustaFinta; delete store[chiave]; delete store[chiaveConf];
+    TD.db = { clienti: [{ id: "c1", nome: "SegretoCliente" }], profilo: {}, impostazioni: {}, attestati: [], documenti: [] };
+    await B.disattiva();
+    ok(B.supportato() === false && B.stato().supportato === false, "backup automatico: nei browser senza scelta cartella il modulo lo dichiara");
+    let senzaSupporto = false;
+    try { await B.scegliCartella(); } catch (e) { senzaSupporto = /non permette/.test(e.message); }
+    ok(senzaSupporto, "backup automatico: senza File System Access API spiega di usare il backup manuale");
+    function dirFinta(nome) {
+      const files = new Map();
+      const dir = {
+        name: nome || "Backup Tutor",
+        _files: files,
+        _perm: "granted",
+        queryPermission: async function () { return dir._perm; },
+        requestPermission: async function () { dir._perm = "granted"; return "granted"; },
+        getFileHandle: async function (n) {
+          if (!files.has(n)) {
+            const f = { name: n, testo: "", async createWritable() { return { write: async function (c) { f.testo = typeof c === "string" ? c : String(c); }, close: async function () {} }; } };
+            files.set(n, f);
+          }
+          return files.get(n);
+        },
+        removeEntry: async function (n) { if (!files.has(n)) throw new Error("file mancante"); files.delete(n); },
+        entries: async function* () { for (const [n] of files) yield [n, { name: n }]; }
+      };
+      return dir;
+    }
+    const dirTest = dirFinta();
+    dirTest._files.set("note.txt", { name: "note.txt", testo: "da non toccare" });
+    const quandoProva = new Date(2026, 11, 15, 10, 0, 0);
+    ok(B.nomeFile(quandoProva) === "tutor-digitale-backup-auto_2026-12-15_100000.tdcifrato", "backup automatico: nome del file con data e ora");
+    ok(B.ruota(["note.txt", "tutor-digitale-backup-auto_2026-12-15_100003.tdcifrato", "tutor-digitale-backup-auto_2026-12-15_100001.tdcifrato", "tutor-digitale-backup-auto_2026-12-15_100002.tdcifrato", "tutor-digitale-backup-auto_rotto.tdcifrato"], 2).join(",") === "tutor-digitale-backup-auto_2026-12-15_100001.tdcifrato", "backup automatico: la rotazione tiene le copie più recenti e ignora gli altri file");
+    delete store[chiaveCifrata];
+    let senzaProtezione = false;
+    try { await B.esegui(dirTest, quandoProva); } catch (e) { senzaProtezione = /Proteggi prima/.test(e.message); }
+    store[chiaveCifrata] = bustaFinta;
+    ok(senzaProtezione, "backup automatico: senza archivio protetto non salva copie");
+    ok(B.impostaCopie(3) === 3 && B.impostaCopie(99) === 20 && B.impostaCopie(0) === 5 && B.impostaCopie(3) === 3, "backup automatico: numero di copie validato (3, 5, 20, minimo 1)");
+    ctx.showDirectoryPicker = async function () { return dirTest; };
+    ok(B.supportato() === true, "backup automatico: Chrome/Edge con scelta cartella è supportato");
+    const primo = await B.scegliCartella();
+    const nomePrimo = B.nomeFile(new Date());
+    ok(dirTest._files.has(nomePrimo) && dirTest._files.get(nomePrimo).testo === bustaFinta, "backup automatico: la prima copia è uguale alla busta cifrata dell'archivio");
+    ok(primo.cartella === "Backup Tutor" && B.stato().attivo && B.stato().permesso === "granted" && B.stato().cartella === "Backup Tutor", "backup automatico: cartella scelta e stato attivo salvati");
+    ok(dirTest._files.get(nomePrimo).testo.indexOf("SegretoCliente") < 0 && !!store[chiaveConf], "backup automatico: nella copia non ci sono dati in chiaro e lo stato resta nel browser");
+    dirTest._files.delete(nomePrimo);
+    let ultimoRis = null;
+    for (let i = 1; i <= 6; i++) {
+      const d = new Date(2026, 11, 15, 10, 0, i);
+      ultimoRis = await B.esegui(dirTest, d);
+    }
+    const nostriFile = [...dirTest._files.keys()].filter(function (n) { return /^tutor-digitale-backup-auto_/.test(n); }).sort();
+    const attesi = [4, 5, 6].map(function (i) { return B.nomeFile(new Date(2026, 11, 15, 10, 0, i)); });
+    ok(nostriFile.length === 3 && nostriFile.join(",") === attesi.join(","), "backup automatico: sei copie con limite 3 lasciano solo le tre più recenti (" + nostriFile.length + ")");
+    ok(dirTest._files.has("note.txt") && ultimoRis.tenute === 3 && ultimoRis.rimosse >= 1, "backup automatico: gli altri file della cartella restano intatti");
+    ok(B.scaduto("", quandoProva) === true && B.scaduto(B.stato().ultimo, new Date(2026, 11, 16, 10, 0, 6), 7) === false && B.scaduto(B.stato().ultimo, new Date(2026, 11, 25, 10, 0, 6), 7) === true, "backup automatico: il backup è vecchio dopo sette giorni (o se manca)");
+    ok(B.avviso(new Date(2026, 11, 16, 11, 0, 0)) === null, "backup automatico: con una copia recente non compare il promemoria");
+    const avvVecchio = B.avviso(new Date(2026, 11, 25, 11, 0, 0));
+    ok(!!avvVecchio && /non è aggiornato/.test(avvVecchio.titolo) && /Backup adesso/.test(avvVecchio.testo), "backup automatico: con il backup vecchio compare il promemoria in home");
+    dirTest._perm = "prompt";
+    let permNegato = false;
+    try { await B.esegui(dirTest, new Date(2026, 11, 15, 11, 0, 0)); } catch (e) { permNegato = /permesso/.test(e.message); }
+    const avvPausa = B.avviso(new Date(2026, 11, 16, 11, 0, 0));
+    ok(permNegato && B.stato().permesso === "prompt" && !!avvPausa && /pausa/.test(avvPausa.titolo), "backup automatico: senza permesso alla cartella avvisa che il backup è in pausa");
+    const ripr = await B.riprendi();
+    ok(dirTest._perm === "granted" && !!ripr.nome && B.stato().permesso === "granted", "backup automatico: «Riconnetti la cartella» chiede il permesso e salva subito");
+    B.programma(15);
+    await new Promise(function (r) { setTimeout(r, 100); });
+    ok(B.stato().errore === "" && B.stato().attivo, "backup automatico: dopo una modifica il backup parte da solo dopo il ritardo");
+    await B.disattiva();
+    ok(!B.stato().attivo && !store[chiaveConf].includes("\"attivo\":true"), "backup automatico: disattivandolo si ferma e dimentica la cartella");
+    delete ctx.showDirectoryPicker;
+    ok(TD.eBustaArchivio(JSON.parse(bustaFinta)) && !TD.eBustaArchivio({ clienti: [] }), "backup automatico: la busta cifrata si riconosce e i dati in chiaro no");
+    const altSrc = leggi("assets/js/views-altro.js"), lezSrc = leggi("assets/js/views-lezioni.js"), coreSrc = leggi("assets/js/core.js");
+    ok(altSrc.includes("sezioneBackupAuto") && altSrc.includes("autoScegli") && altSrc.includes("autoOra") && altSrc.includes("autoRiprendi") && altSrc.includes("autoSpegni") && altSrc.includes("autoCopie") && altSrc.includes("importaBustaArchivio"), "backup automatico: impostazioni con cartella, copie, backup adesso, riconnessione e ripristino");
+    ok(lezSrc.includes("backupAuto.avviso") && coreSrc.includes("backupAuto.programma") && coreSrc.includes("avvisaBackupAuto") && coreSrc.includes("TD.importaBustaArchivio"), "backup automatico: promemoria in home, avvio dopo i salvataggi e ripristino nel nucleo");
+    /* ripristino di una copia automatica in un contesto separato */
+    const storeI = {};
+    storeI["tutor-digitale:v1:db"] = JSON.stringify({ clienti: [{ id: "vecchio", nome: "Dati attuali" }] });
+    let ricarica = false;
+    const ctxI = {
+      console, Date, Math, JSON, Promise, setTimeout, clearTimeout, setInterval: () => 0, crypto: globalThis.crypto,
+      TextEncoder, TextDecoder, btoa, atob, Blob, Response, CompressionStream, DecompressionStream, Uint8Array, Uint32Array, ArrayBuffer,
+      localStorage: { getItem: (k) => storeI[k] || null, setItem: (k, v) => { storeI[k] = String(v); }, removeItem: (k) => { delete storeI[k]; } },
+      location: { hash: "#/", reload: function () { ricarica = true; } },
+      addEventListener() {}, removeEventListener() {},
+      document: { querySelectorAll: () => [], getElementById: () => null, addEventListener() {}, documentElement: { classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {} } }
+    };
+    ctxI.window = ctxI; ctxI.self = ctxI; ctxI.TD = { MODO: "tutor" };
+    vm.createContext(ctxI);
+    ["data-lezioni.js", "data-quiz.js", "data-documenti.js", "core.js"].forEach(function (f) { vm.runInContext(leggi("assets/js/" + f), ctxI, { filename: f }); });
+    const bustaImp = { formato: "tutor-digitale-archivio", versione: 1, aggiornato: new Date().toISOString(), kdf: { nome: "PBKDF2-SHA-256", giri: 310000, sale: "s" }, cifra: { nome: "AES-GCM-256", iv: "i" }, dati: "Y2l2" };
+    await ctxI.TD.importaBustaArchivio(bustaImp);
+    ok(storeI["tutor-digitale:v1:db:cifrato"] === JSON.stringify(bustaImp) && !storeI["tutor-digitale:v1:db"] && ricarica && ctxI.TD.archivioBloccato() && ctxI.TD.db.clienti.length === 0, "backup automatico: una copia automatica sostituisce la busta e ricarica l'archivio bloccato");
+    let copiaSbagliata = false;
+    try { await ctxI.TD.importaBustaArchivio({ clienti: [] }); } catch (e) { copiaSbagliata = true; }
+    ok(copiaSbagliata, "backup automatico: un file che non è una busta cifrata non viene ripristinato");
+    /* all'avvio il nucleo deve rileggere subito l'archivio locale (busta o dati in chiaro) */
+    function contestoAvvio(storeAvvio) {
+      const c = {
+        console, Date, Math, JSON, Promise, setTimeout, clearTimeout, setInterval: () => 0, crypto: globalThis.crypto,
+        TextEncoder, TextDecoder, btoa, atob, Blob, Response, CompressionStream, DecompressionStream, Uint8Array, Uint32Array, ArrayBuffer,
+        localStorage: { getItem: (k) => storeAvvio[k] || null, setItem: (k, v) => { storeAvvio[k] = String(v); }, removeItem: (k) => { delete storeAvvio[k]; } },
+        location: { hash: "#/" }, navigator: {}, addEventListener() {}, removeEventListener() {},
+        document: { querySelectorAll: () => [], getElementById: () => null, addEventListener() {}, documentElement: { classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {} } }
+      };
+      c.window = c; c.self = c; c.TD = { MODO: "tutor" };
+      vm.createContext(c);
+      ["data-lezioni.js", "data-quiz.js", "data-documenti.js", "core.js"].forEach(function (f) { vm.runInContext(leggi("assets/js/" + f), c, { filename: f }); });
+      return c;
+    }
+    const storeBootBusta = {};
+    storeBootBusta["tutor-digitale:v1:db:cifrato"] = JSON.stringify(bustaImp);
+    storeBootBusta["tutor-digitale:v1:db"] = JSON.stringify({ clienti: [{ id: "in-chiaro", nome: "Non deve uscire" }] });
+    const bootBusta = contestoAvvio(storeBootBusta);
+    ok(bootBusta.TD.archivioBloccato() && bootBusta.TD.archivioAttivo() && bootBusta.TD.db.clienti.length === 0, "avvio: con la busta cifrata l'archivio nasce bloccato e non legge la copia in chiaro");
+    const storeBootChiaro = {};
+    storeBootChiaro["tutor-digitale:v1:db"] = JSON.stringify({ clienti: [{ id: "c1", nome: "Cliente caricato" }] });
+    const bootChiaro = contestoAvvio(storeBootChiaro);
+    ok(!bootChiaro.TD.archivioBloccato() && bootChiaro.TD.db.clienti.length === 1 && bootChiaro.TD.db.clienti[0].nome === "Cliente caricato", "avvio: i dati in chiaro vengono riletti all'apertura del programma");
+    TD.db = dbPrima;
+    if (rawPrima == null) delete store[chiave]; else store[chiave] = rawPrima;
+    if (cifPrima == null) delete store[chiaveCifrata]; else store[chiaveCifrata] = cifPrima;
+    if (confPrima == null) delete store[chiaveConf]; else store[chiaveConf] = confPrima;
   }
 
   /* 19. sincronizzazione: unione di due archivi (13) */

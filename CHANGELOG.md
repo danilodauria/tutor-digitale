@@ -1,5 +1,12 @@
 # Versioni
 
+## 1.19.0 · 15 dicembre 2026
+
+- **Backup automatico su una cartella scelta**: in **Impostazioni › Backup automatico** si sceglie una cartella (Chrome o Edge, computer e Android) e il programma salva da solo una copia cifrata dell'archivio ogni volta che i dati cambiano, poco dopo l'ultimo salvataggio, senza chiedere di nuovo la password. Le copie sono la **busta cifrata dell'archivio** (stessa password o chiave di recupero valida quando sono state salvate) e si riaprono da **Importa backup**; non contengono dati in chiaro. Se la cartella o il permesso non sono disponibili, il backup automatico si ferma e lo dice. Negli altri browser resta il backup cifrato manuale.
+- **Più copie e promemoria**: nella cartella si tengono le ultime **3, 5 o 10 copie** (`tutor-digitale-backup-auto_AAAA-MM-GG_oreminuti.tdcifrato`); quelle più vecchie vengono tolte da sole, senza toccare gli altri file. Se l'ultima copia automatica ha più di **7 giorni**, non è ancora stata fatta o il permesso alla cartella va rinnovato, in home compare un promemoria che porta alle Impostazioni. Da lì si può fare **«Backup adesso»**, **«Riconnetti la cartella»** o **«Disattiva»**. Test su nome file, rotazione, file estranei, copia uguale alla busta cifrata, remissione del permesso, promemoria vecchio e in pausa, avvio automatico dopo i salvataggi e ripristino di una copia automatica; prova nel browser con cartella simulata, sei copie con limite tre e ripristino.
+- **Caricamento all'avvio**: corretto l'ordine delle funzioni del nucleo, così all'apertura o dopo un ricaricamento l'archivio rilegge subito la busta cifrata (e si blocca) oppure i dati in chiaro salvati nel browser. Prima la lettura poteva fallire in silenzio e partire con un archivio vuoto; il backup automatico e il ripristino ora ricaricano sulla schermata «Archivio protetto» con i dati al posto giusto.
+- Cache aggiornata alla 1.19.0.
+
 ## 1.18.0 · 15 dicembre 2026
 
 - **Cambio password dell'archivio protetto**: in **Impostazioni › Archivio protetto** c'è **«Cambia password»**. Chiede la password attuale e la nuova (almeno 8 caratteri, diversa dalla precedente). La chiave che cifra i dati resta la stessa: cambia solo il suo involucro, quindi i dati non vengono riscritti e la chiave di recupero, se presente, resta valida. La password vecchia non apre più l'archivio. Un archivio della versione precedente viene convertito automaticamente alla prima modifica. Test su password attuale sbagliata, nuova uguale alla vecchia, riapertura con la nuova password e vecchia rifiutata.

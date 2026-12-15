@@ -205,6 +205,29 @@
     box.addEventListener("click", function (e) { if (e.target === box) chiudi(); });
   }
 
+  function sezioneBackupAuto() {
+    const B = TD.backupAuto;
+    if (!B) return "";
+    const testa = '<section class="card" id="backupAuto"><h2>' + I("folder") + "Backup automatico</h2>";
+    if (!TD.archivioAttivo()) return testa + "<p>Il backup automatico copia da solo l'archivio protetto nella cartella che scegli. <strong>Proteggi prima l'archivio con una password</strong>: le copie usano la stessa password dell'archivio e restano cifrate.</p></section>";
+    if (!B.supportato()) return testa + "<p>Questo browser non permette di scegliere una cartella: usa il <strong>backup cifrato con password</strong> qui sopra. Il backup automatico funziona in Chrome e Edge (computer e Android).</p></section>";
+    const s = B.stato();
+    if (!s.attivo) return testa + "<p>Salva da solo una copia cifrata dell'archivio nella cartella che scegli, senza chiedere altro. Tiene le ultime copie e ti ricorda se il backup è vecchio.</p>" +
+      '<div class="actions"><button class="btn btn-primary" type="button" id="autoScegli">' + I("folder") + 'Scegli cartella e attiva</button></div>' +
+      '<p class="muted text-small">Le copie sono file <code>.tdcifrato</code> con la password dell\'archivio: si riaprono da «Importa backup». Serve Chrome o Edge; se la cartella non è disponibile resta il backup manuale.</p></section>';
+    const permOk = s.permesso === "granted";
+    const ultimo = s.ultimo ? "Ultimo backup automatico: <strong>" + E(TD.dataIt(s.ultimo)) + "</strong>" + (s.vecchio ? ' <span class="pill warn">più di una settimana fa</span>' : "") : '<span class="pill warn">Nessun backup automatico ancora</span>';
+    return testa +
+      '<p><span class="pill ok">' + I("check") + 'attivo</span> Cartella: <strong>' + E(s.cartella || "Cartella scelta") + "</strong>" + (permOk ? "" : ' <span class="pill warn">riapri il permesso alla cartella</span>') + "</p>" +
+      '<p class="text-small">' + ultimo + "</p>" +
+      (s.errore ? '<p class="muted text-small" role="status">' + E(s.errore) + "</p>" : "") +
+      '<label class="field"><span>Copie da tenere nella cartella</span><select id="autoCopie">' + [3, 5, 10].map(function (n) { return '<option value="' + n + '"' + (n === s.copie ? " selected" : "") + ">" + n + " copie</option>"; }).join("") + "</select></label>" +
+      '<div class="actions"><button class="btn btn-primary" type="button" id="autoOra">' + I("download") + "Backup adesso</button>" +
+        (permOk ? "" : '<button class="btn" type="button" id="autoRiprendi">' + I("folder") + "Riconnetti la cartella</button>") +
+        '<button class="btn btn-ghost" type="button" id="autoSpegni">Disattiva</button></div>' +
+      '<p class="muted text-small">Ogni copia si chiama <code>tutor-digitale-backup-auto_AAAA-MM-GG_oreminuti.tdcifrato</code>. Le più vecchie oltre le ' + s.copie + " scelte vengono tolte da sole. Se l'ultima copia ha più di " + B.GIORNI + " giorni compare un promemoria in home. Per riaprire una copia serve la password dell'archivio (o la chiave di recupero) valida quando è stata salvata.</p></section>";
+  }
+
   TD.rotta("/impostazioni", function (app) {
     const pr = TD.db.profilo, imp = TD.db.impostazioni;
     let usato = 0; try { usato = Math.max((localStorage.getItem("tutor-digitale:v1:db") || "").length, (localStorage.getItem("tutor-digitale:v1:db:cifrato") || "").length); } catch (e) {}
@@ -238,6 +261,7 @@
             '<div class="actions"><button class="btn btn-primary" id="expC">' + I("lock") + 'Backup cifrato con password</button><label class="btn">' + I("upload") + 'Importa backup<input type="file" id="imp" accept="application/json,.json,.tdcifrato" hidden></label></div>' +
             '<p class="muted text-small">Il backup cifrato (AES-256, file <code>.tdcifrato</code>) si apre solo con la tua password: puoi tenerlo su chiavetta, Google Drive o OneDrive senza rischi per la privacy dei clienti. Se perdi la password, la copia non si recupera: scrivila su carta e conservala a parte.</p>' +
             '<details class="more"><summary>Altre azioni</summary><div class="actions"><button class="btn" id="exp">' + I("download") + 'Backup non cifrato (.json)</button><button class="btn btn-danger" id="del">' + I("trash") + "Cancella tutti i dati</button></div></details></section>" +
+          sezioneBackupAuto() +
           '<section class="card"><h2>' + I("shield") + 'Firma digitale dei kit</h2><p>Kit, correzioni e attestati escono firmati con la tua chiave personale (ECDSA P-256). L\'allievo vede «kit verificato» e il QR dell\'attestato conferma che l\'hai rilasciato tu.</p><p>Impronta della tua chiave: <code id="impronta">…</code></p><p class="muted text-small">Leggila all\'allievo la prima volta: la stessa impronta compare nel suo profilo. La chiave privata non lascia mai questo dispositivo, salvo dentro il backup (per questo conviene cifrarlo).</p><div class="actions"><button class="btn btn-sm" id="copiaChiave">' + I("copy") + 'Copia la chiave pubblica</button><button class="btn btn-sm btn-ghost" id="nuovaChiave">Crea una chiave nuova</button></div></section>' +
         "</div></div></div>";
     TD.collegaAccessibilita();
@@ -335,6 +359,12 @@
       r.onload = async function () {
         let obj;
         try { obj = TD.jsonSicuro(r.result); } catch (e) { TD.toast("Il file non è un backup valido di Tutor Digitale."); return; }
+        if (TD.backupAuto && TD.backupAuto.eBusta(obj)) {
+          if (!TD.conferma("Questa è una copia automatica dell'archivio protetto (del " + E(TD.dataIt(obj.aggiornato)) + "). Sostituire TUTTI i dati attuali con questa copia? Dopo il ripristino servirà la password dell'archivio valida quando la copia è stata salvata, oppure la sua chiave di recupero.")) return;
+          try { await TD.importaBustaArchivio(obj); TD.toast("Copia ripristinata: ricarica la pagina e sblocca l'archivio."); }
+          catch (e) { TD.toast(e.message || "Copia non valida."); }
+          return;
+        }
         if (TD.scambio.eBackupCifrato(obj)) {
           const pw = await TD.chiediPassword("Apri il backup cifrato", "Scrivi la password scelta quando hai salvato la copia del " + E(TD.dataIt(obj.creato)) + ".", false);
           if (!pw) return;
@@ -351,6 +381,46 @@
         } catch (e) { TD.toast("Il file non è un backup valido di Tutor Digitale."); }
       };
       r.readAsText(file);
+    };
+    const autoScegli = document.getElementById("autoScegli");
+    if (autoScegli) autoScegli.onclick = async function () {
+      autoScegli.disabled = true;
+      try {
+        const r = await TD.backupAuto.scegliCartella();
+        TD.toast("Backup automatico attivo: copia salvata in «" + r.cartella + "».");
+        TD.render();
+      } catch (e) { autoScegli.disabled = false; TD.toast(e.message || "Non riesco ad attivare il backup automatico."); }
+    };
+    const autoOra = document.getElementById("autoOra");
+    if (autoOra) autoOra.onclick = async function () {
+      autoOra.disabled = true;
+      try {
+        const r = await TD.backupAuto.esegui();
+        TD.toast("Backup automatico salvato in «" + r.cartella + "».");
+        TD.render();
+      } catch (e) { autoOra.disabled = false; TD.toast(e.message || "Backup automatico non riuscito."); TD.render(); }
+    };
+    const autoRiprendi = document.getElementById("autoRiprendi");
+    if (autoRiprendi) autoRiprendi.onclick = async function () {
+      autoRiprendi.disabled = true;
+      try {
+        const r = await TD.backupAuto.riprendi();
+        TD.toast("Cartella ricollegata: copia salvata in «" + r.cartella + "».");
+        TD.render();
+      } catch (e) { autoRiprendi.disabled = false; TD.toast(e.message || "Non riesco a riaprire la cartella."); TD.render(); }
+    };
+    const autoSpegni = document.getElementById("autoSpegni");
+    if (autoSpegni) autoSpegni.onclick = async function () {
+      if (!TD.conferma("Disattivare il backup automatico? Le copie già salvate restano nella cartella.")) return;
+      await TD.backupAuto.disattiva();
+      TD.toast("Backup automatico disattivato.");
+      TD.render();
+    };
+    const autoCopie = document.getElementById("autoCopie");
+    if (autoCopie) autoCopie.onchange = function () {
+      const n = TD.backupAuto.impostaCopie(Number(autoCopie.value));
+      TD.toast("Il backup automatico tiene le ultime " + n + " copie.");
+      TD.render();
     };
     TD.chiaviTutor().then(function (ch) { return ch ? TD.scambio.impronta(ch.pubblica) : ""; }).then(function (imp) {
       const el = document.getElementById("impronta"); if (el) el.textContent = imp || "non disponibile (serve https o l'app installata)";
