@@ -71,7 +71,7 @@ const ctx = {
 };
 ctx.window = ctx; ctx.self = ctx; ctx.Blob = Blob;
 vm.createContext(ctx);
-["data-lezioni.js", "data-quiz.js", "data-documenti.js", "data-segni.js", "core.js", "pdf.js", "scambio.js", "backup-auto.js", "views-lezioni.js", "views-quiz.js", "views-palestra.js", "views-clienti.js", "views-documenti.js", "views-altro.js", "views-allievi.js", "views-lavoro.js", "remoto.js", "qr.js", "relay.js", "fattura.js", "guide.js", "views-percorsi.js", "views-editor.js", "aula.js", "segni.js", "accessibilita.js", "sync.js", "casella.js", "assistente.js", "marchio.js"]
+["data-lezioni.js", "data-quiz.js", "data-documenti.js", "data-segni.js", "core.js", "pdf.js", "scambio.js", "backup-auto.js", "views-lezioni.js", "views-quiz.js", "views-palestra.js", "views-clienti.js", "views-documenti.js", "views-altro.js", "views-allievi.js", "views-lavoro.js", "remoto.js", "qr.js", "relay.js", "fattura.js", "guide.js", "views-percorsi.js", "views-editor.js", "aula.js", "segni.js", "accessibilita.js", "sync.js", "casella.js", "aiuto.js", "assistente.js", "marchio.js"]
   .forEach((f) => vm.runInContext(leggi("assets/js/" + f), ctx, { filename: f }));
 const TD = ctx.TD;
 
@@ -1192,6 +1192,87 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     if (rawPrima == null) delete store[chiave]; else store[chiave] = rawPrima;
     if (cifPrima == null) delete store[chiaveCifrata]; else store[chiaveCifrata] = cifPrima;
     if (confPrima == null) delete store[chiaveConf]; else store[chiaveConf] = confPrima;
+  }
+
+  /* 27-quater. «Chiedi aiuto» dall'app Allievo, agganciato al passo bloccato (41) */
+  {
+    const A = TD.aiuto;
+    ok(!!A && typeof A.creaRichiesta === "function" && typeof A.invia === "function" && typeof A.chiedi === "function" && typeof A.richiesteTutor === "function", "aiuto: modulo presente nel programma");
+    const clientiPrima = TD.db.clienti;
+    TD.db.clienti = [{ id: "c1", nome: "Mario", cognome: "Rossi", casellaVoci: [] }];
+    ok(A.richiesteTutor().length === 0, "aiuto: il tutor non vede richieste finché non ne arriva una");
+    const storeAl = {};
+    const ctxAl = {
+      console, Date, Math, JSON, Promise, setTimeout, clearTimeout, setInterval: () => 0, crypto: globalThis.crypto,
+      TextEncoder, TextDecoder, btoa, atob, Blob, Response, CompressionStream, DecompressionStream, Uint8Array, Uint32Array, ArrayBuffer,
+      navigator: { onLine: true },
+      localStorage: { getItem: (k) => storeAl[k] || null, setItem: (k, v) => { storeAl[k] = String(v); }, removeItem: (k) => { delete storeAl[k]; } },
+      location: { hash: "#/" }, addEventListener() {}, removeEventListener() {},
+      document: { querySelectorAll: () => [], getElementById: () => null, addEventListener() {}, createElement: () => ({ querySelector: () => null, appendChild() {} }), body: { appendChild() {} }, documentElement: { classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {} } }
+    };
+    ctxAl.window = ctxAl; ctxAl.self = ctxAl; ctxAl.TD = { MODO: "allievo" };
+    vm.createContext(ctxAl);
+    ["data-lezioni.js", "data-quiz.js", "data-documenti.js", "data-segni.js", "core.js", "scambio.js", "relay.js", "casella.js", "aiuto.js"].forEach(function (f) { vm.runInContext(leggi("assets/js/" + f), ctxAl, { filename: f }); });
+    const AL = ctxAl.TD, ALaiuto = AL.aiuto;
+    const lez = AL.LEZIONI[0];
+    const chiamate = [];
+    let inviato = null, fallisci = false;
+    AL.relay.collega = async function (opz) {
+      if (fallisci) throw new Error("rete assente");
+      chiamate.push(opz);
+      return { invia: async function (m, o) { inviato = { m: m, o: o }; return true; }, chiudi: function () {} };
+    };
+    AL.db.allievo = null; AL.db.casella = null; AL.db.casellaVoci = []; AL.db.aiuto = [];
+    const r0 = ALaiuto.creaRichiesta(lez, 0, "  non capisco il primo passaggio  ", 1000);
+    ok(r0.lezioneId === lez.id && r0.lezione === lez.titolo && r0.passo === 1 && r0.passiTot === lez.passi.length && r0.passoTesto === lez.passi[0] && r0.messaggio === "non capisco il primo passaggio" && r0.clienteId === "" && r0.nome === "", "aiuto: la richiesta porta lezione, passo e testo ripulito");
+    const r0lunga = ALaiuto.creaRichiesta(lez, 999, "x".repeat(3000), 1000);
+    ok(r0lunga.passo === lez.passi.length && r0lunga.passoTesto === lez.passi[lez.passi.length - 1] && r0lunga.messaggio.length === 1000, "aiuto: passo fuori intervallo limitato all'ultimo e messaggio tagliato a 1000 caratteri");
+    ok(ALaiuto.testoRichiesta(r0).includes(lez.titolo) && ALaiuto.testoRichiesta(r0).includes("Passo 1 di " + lez.passi.length) && ALaiuto.testoRichiesta(r0).includes(lez.passi[0]), "aiuto: il testo da copiare contiene lezione, passo e testo del passo");
+    ALaiuto.salvaLocale(r0);
+    const e0 = await ALaiuto.invia(r0);
+    ok(e0.ok === false && e0.stato === "senza-profilo" && chiamate.length === 0 && AL.db.aiuto[0].stato === "senza-profilo" && AL.db.casellaVoci.length === 0, "aiuto: senza profilo la richiesta resta salvata e non finge di arrivare al tutor");
+    ok(A.richiesteTutor().length === 0, "aiuto: il tutor non vede nulla se l'allievo non ha ancora un profilo");
+    ctxAl.navigator.onLine = false;
+    AL.db.allievo = { nome: "Anna Bianchi", clienteId: "c1", partecipante: "" };
+    AL.db.casella = { stanza: AL.relay.nuovaStanza(), chiave: AL.relay.nuovaChiave() };
+    const r1 = ALaiuto.creaRichiesta(lez, 1, "non vedo il pulsante", 2000);
+    ALaiuto.salvaLocale(r1);
+    const e1 = await ALaiuto.invia(r1);
+    const voce1 = AL.db.casellaVoci.find(function (v) { return v.id === r1.id; });
+    ok(e1.ok === false && e1.offline === true && e1.stato === "da-inviare" && chiamate.length === 0 && AL.db.aiuto.find(function (x) { return x.id === r1.id; }).stato === "da-inviare", "aiuto: offline la richiesta resta in attesa di invio");
+    ok(!!voce1 && voce1.tipo === "aiuto" && voce1.aiuto.clienteId === "c1" && voce1.aiuto.nome === "Anna Bianchi" && voce1.aiuto.lezioneId === lez.id && voce1.aiuto.lezione === lez.titolo && voce1.aiuto.passo === 2 && voce1.aiuto.passiTot === lez.passi.length && voce1.aiuto.passoTesto === lez.passi[1] && voce1.aiuto.messaggio === "non vedo il pulsante", "aiuto: la voce cifrata della casella contiene cliente, lezione e passo");
+    ok(A.richiesteTutor().length === 0, "aiuto: il tutor non vede la richiesta finché l'allievo è offline");
+    ctxAl.navigator.onLine = true;
+    inviato = null; chiamate.length = 0;
+    const e2 = await ALaiuto.invia(r1);
+    ok(e2.ok === true && e2.stato === "inviata" && chiamate.length === 1 && chiamate[0].stanza === AL.db.casella.stanza + "-casella" && chiamate[0].chiave === AL.db.casella.chiave && chiamate[0].accettaVecchi === true, "aiuto: online usa la stanza e la chiave cifrata della casella del cliente");
+    ok(!!inviato && inviato.m.t === "casella" && inviato.o.trattieni === true && inviato.m.da === "Anna Bianchi" && inviato.m.voci.some(function (v) { return v.id === r1.id && v.tipo === "aiuto"; }) && AL.db.aiuto.find(function (x) { return x.id === r1.id; }).stato === "inviata", "aiuto: la richiesta parte nella casella cifrata come messaggio conservato");
+    TD.db.clienti[0].casellaVoci = TD.casellaUnisci(TD.db.clienti[0].casellaVoci || [], inviato.m.voci);
+    const lista = A.richiesteTutor();
+    const ricevuta = lista.find(function (x) { return x.id === r1.id; });
+    ok(!!ricevuta && ricevuta.clienteId === "c1" && ricevuta.cliente === "Mario Rossi" && ricevuta.nome === "Anna Bianchi" && ricevuta.lezione === lez.titolo && ricevuta.passo === 2 && ricevuta.passiTot === lez.passi.length && ricevuta.passoTesto === lez.passi[1] && ricevuta.messaggio === "non vedo il pulsante", "aiuto: il tutor riceve cliente, nome, lezione, passo e messaggio");
+    inviato = null;
+    const nRip = await ALaiuto.riprova();
+    const recR0 = AL.db.aiuto.find(function (x) { return x.id === r0.id; });
+    const voceR0 = inviato && inviato.m.voci.find(function (v) { return v.id === r0.id; });
+    ok(nRip === 1 && recR0.stato === "inviata" && !!voceR0 && voceR0.aiuto.nome === "Anna Bianchi" && voceR0.aiuto.clienteId === "c1", "aiuto: «riprova» invia le richieste in attesa, compresa quella salvata prima del kit");
+    const r3 = ALaiuto.creaRichiesta(lez, 2, "serve aiuto", 3000);
+    ALaiuto.salvaLocale(r3);
+    fallisci = true;
+    const e3 = await ALaiuto.invia(r3);
+    fallisci = false;
+    ok(e3.ok === false && e3.stato === "da-inviare" && /rete assente/.test(e3.messaggio) && AL.db.aiuto.find(function (x) { return x.id === r3.id; }).stato === "da-inviare", "aiuto: se la rete non risponde la richiesta resta da inviare e lo spiega");
+    const sporca = TD.casellaUnisci([], [{ id: "aiuto-buono", tipo: "aiuto", titolo: "t".repeat(200), da: "x", aiuto: { lezione: "l".repeat(300), passo: "9999", passiTot: -3, passoTesto: "p".repeat(2000), messaggio: "m".repeat(2000), stato: "strana" } }], 1000)[0];
+    ok(sporca && sporca.tipo === "aiuto" && sporca.titolo.length === 100 && sporca.aiuto.lezione.length === 160 && sporca.aiuto.passo === 999 && sporca.aiuto.passiTot === 0 && sporca.aiuto.passoTesto.length === 1000 && sporca.aiuto.messaggio.length === 1000 && sporca.aiuto.stato === "aperta", "aiuto: la casella ripulisce i campi di una richiesta che arriva da fuori");
+    TD.db.clienti[0].casellaVoci = TD.casellaUnisci([], [{ id: r1.id, tipo: "aiuto", titolo: "Aiuto", da: "Anna", creato: 1, t: 2, aiuto: { nome: "Anna", lezione: lez.titolo, passo: 2, passiTot: lez.passi.length, passoTesto: lez.passi[1], stato: "risolta" } }], 1000);
+    ok(A.richiesteTutor().length === 0, "aiuto: una richiesta segnata come risolta esce dall'elenco del tutor");
+    TD.db.clienti = clientiPrima;
+    const lezSrc = leggi("assets/js/views-lezioni.js"), aiutoSrc = leggi("assets/js/aiuto.js"), casSrc = leggi("assets/js/casella.js"), initSrc = leggi("assets/js/init.js");
+    ok(lezSrc.includes("data-aiuto-passo") && lezSrc.includes("TD.aiuto.chiedi") && lezSrc.includes("Chiedi aiuto"), "aiuto: ogni passo della lezione ha il pulsante «Chiedi aiuto» nell'app Allievo");
+    ok(aiutoSrc.includes('TD.rotta("/aiuti"') && html.includes('href="#/aiuti"'), "aiuto: il tutor ha la pagina «Richieste di aiuto» nel menu");
+    ok(casSrc.includes('"aiuto"') && initSrc.includes("TD.aiuto.riprova"), "aiuto: casella cifrata e ripresa automatica all'avvio");
+    const htmlAll = leggi("allievo/index.html"), swAll = leggi("allievo/sw.js");
+    ok(htmlAll.includes("aiuto.js?v=" + VER) && swAll.includes("../assets/js/aiuto.js?v=" + VER), "aiuto: l'app Allievo carica e mette in cache il modulo");
   }
 
   /* 19. sincronizzazione: unione di due archivi (13) */

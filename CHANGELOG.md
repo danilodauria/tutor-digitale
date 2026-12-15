@@ -1,5 +1,12 @@
 # Versioni
 
+## 1.20.0 · 15 dicembre 2026
+
+- **«Chiedi aiuto» dall'app Allievo, agganciato al passo**: nella lezione, accanto a ogni passo, c'è il pulsante **«Chiedi aiuto»** (solo nell'app Allievo). Si apre una finestra con la lezione e il passo già indicati, un campo facoltativo per dire cosa non capisce e **«Copia il messaggio»**. La richiesta porta con sé nome e cliente, lezione, numero e testo del passo e messaggio; viaggia **cifrata nella casella condivisa del cliente**, come messaggio conservato, così il tutor la riceve anche se apre dopo.
+- **Il tutor vede le richieste**: in **Altro › Richieste di aiuto** c'è una pagina dedicata che ascolta le caselle dei clienti e mostra ogni richiesta con cliente, allievo, lezione, passo, testo e messaggio, con i pulsanti **«Apri la casella»** e **«Assistenza a distanza»**. La richiesta compare anche nella **Casella condivisa** del cliente, con il pulsante per l'assistenza. Una richiesta segnata come risolta esce dall'elenco.
+- **Senza profilo o offline**: se l'allievo **non ha ancora attivato il kit** o manca la casella, il tutor non vede nulla e l'allievo legge un messaggio chiaro; la richiesta resta salvata in locale e si può copiare per mandarla a mano. Se l'allievo è **offline** o la rete non risponde, la richiesta resta **«da inviare»** e riparte da sola appena torna Internet o all'apertura dell'app; se più tardi attiva il kit, anche le richieste in attesa partono. Test su creazione e limiti dei campi, voce di casella ripulita, invio cifrato, riapertura, stato offline, mancato invio, invio delle richieste in attesa e pagine del tutor; prova nel browser con Allievo e tutor.
+- Cache aggiornata alla 1.20.0.
+
 ## 1.19.0 · 15 dicembre 2026
 
 - **Backup automatico su una cartella scelta**: in **Impostazioni › Backup automatico** si sceglie una cartella (Chrome o Edge, computer e Android) e il programma salva da solo una copia cifrata dell'archivio ogni volta che i dati cambiano, poco dopo l'ultimo salvataggio, senza chiedere di nuovo la password. Le copie sono la **busta cifrata dell'archivio** (stessa password o chiave di recupero valida quando sono state salvate) e si riaprono da **Importa backup**; non contengono dati in chiaro. Se la cartella o il permesso non sono disponibili, il backup automatico si ferma e lo dice. Negli altri browser resta il backup cifrato manuale.

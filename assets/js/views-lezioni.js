@@ -195,7 +195,7 @@
         '<div class="lesson-main">' +
           '<section class="card"><h2>' + I("target") + "Obiettivi</h2><ul class=\"checks\">" + l.obiettivi.map(function (o) { return "<li>" + E(o) + "</li>"; }).join("") + "</ul></section>" +
           '<section class="card"><h2>' + I("bulb") + "Spiegazione</h2>" + l.spiegazione.map(function (s) { return '<p class="read">' + E(s) + "</p>"; }).join("") + "</section>" +
-          '<section class="card"><h2>' + I("layers") + "Passo per passo</h2><ol class=\"steps\">" + l.passi.map(function (s) { return "<li><span>" + E(s) + "</span></li>"; }).join("") + "</ol></section>" +
+          '<section class="card"><h2>' + I("layers") + "Passo per passo</h2><ol class=\"steps\">" + l.passi.map(function (s, i) { return "<li><span>" + E(s) + "</span>" + (TD.MODO === "allievo" ? '<button type="button" class="btn btn-sm" data-aiuto-passo="' + i + '" aria-label="Chiedi aiuto sul passo ' + (i + 1) + '">' + I("alert") + "Chiedi aiuto</button>" : "") + "</li>"; }).join("") + "</ol></section>" +
           ((l.immagini || []).length || guide.length ? '<section class="card"><h2>' + I("screen") + "Schermate guida</h2>" + guide.map(function (g) { return TD.guidaHtml(g, true); }).join("") + (guide.length ? '<p class="actions"><a class="btn btn-ghost" href="' + E(TD.linkGuida("", l.id)) + '">' + I("screen") + "Tutte le guide di questa lezione</a></p>" : "") + (l.immagini || []).map(function (im) { return '<figure class="schermata"><img src="' + E(im.src) + '" alt="' + E(im.didascalia || "Schermata della lezione") + '" loading="lazy"><figcaption>' + E(im.didascalia || "") + "</figcaption></figure>"; }).join("") + "</section>" : "") +
           '<section class="card"><h2>' + I("star") + "Esercizi</h2><div class=\"ex-grid\">" +
             ["facile", "medio", "esperto"].map(function (k, i) {
@@ -204,7 +204,7 @@
           '<section class="card homework"><h2>' + I("pen") + "Compito a casa</h2><p class=\"read\">" + E(l.compito) + "</p></section>" +
         "</div>" +
         '<aside class="lesson-side no-print">' +
-          (TD.MODO === "allievo" ? '<div class="card side-card"><h2>Il mio ripasso</h2><button class="btn btn-primary btn-block" id="ripassata">' + I("check") + ((TD.db.ripassate || []).indexOf(l.id) >= 0 ? "Ripassata ✓" : "Ho ripassato questa lezione") + '</button><a class="btn btn-block" href="#/invia">' + I("upload") + "Scrivi al tutor</a></div>" : "") +
+          (TD.MODO === "allievo" ? '<div class="card side-card"><h2>Il mio ripasso</h2><button class="btn btn-primary btn-block" id="ripassata">' + I("check") + ((TD.db.ripassate || []).indexOf(l.id) >= 0 ? "Ripassata ✓" : "Ho ripassato questa lezione") + '</button><a class="btn btn-block" href="#/invia">' + I("upload") + "Scrivi al tutor</a><p class=\"muted text-small\">Sei bloccato su un passo? Premi «Chiedi aiuto» accanto al passo: al tutor arrivano la lezione, il passo e il tuo nome.</p></div>" : "") +
           (TD.MODO === "allievo" ? "" : '<div class="card side-card"><h2>Con il cliente</h2>' +
             '<label class="field"><span>Cliente</span><select id="selCliente">' + TD.opzioniClienti(c ? c.id : "") + "</select></label>" +
             '<button class="btn btn-primary btn-block" id="svolta">' + I("check") + (fatta ? "Già svolta · aggiorna registro" : "Segna come svolta") + "</button>" +
@@ -226,7 +226,15 @@
       if (TD.db.ripassate.indexOf(l.id) < 0) TD.db.ripassate.push(l.id);
       TD.salva(); rip.innerHTML = I("check") + "Ripassata ✓"; TD.toast("Bravo! Lo saprà anche il tutor con il prossimo invio.");
     };
-    if (TD.MODO === "allievo") { document.getElementById("leggi").onclick = function () { TD.leggi(testoLezione(l)); }; document.getElementById("stop").onclick = TD.zitto; document.getElementById("schedaPdf").onclick = function () { TD.scaricaPdf(TD.schedaLezione(l), "lezione-" + l.id + ".pdf", { titolo: l.titolo }); }; return; }
+    if (TD.MODO === "allievo") {
+      document.getElementById("leggi").onclick = function () { TD.leggi(testoLezione(l)); };
+      document.getElementById("stop").onclick = TD.zitto;
+      document.getElementById("schedaPdf").onclick = function () { TD.scaricaPdf(TD.schedaLezione(l), "lezione-" + l.id + ".pdf", { titolo: l.titolo }); };
+      app.querySelectorAll("[data-aiuto-passo]").forEach(function (b) {
+        b.onclick = function () { if (TD.aiuto) TD.aiuto.chiedi(l, Number(b.dataset.aiutoPasso)); };
+      });
+      return;
+    }
     document.getElementById("selCliente").onchange = function () { TD.impostaClienteAttivo(this.value); TD.render(); };
     document.getElementById("svolta").onclick = function () {
       const cl = TD.clienteAttivo(); if (!cl) { TD.toast("Scegli prima il cliente."); return; }

@@ -288,6 +288,7 @@ html[data-theme="dark"] .path-ico { color: var(--accent); }
 .steps li::before { content: counter(s); flex: none; width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center; background: var(--notte); color: #fff; font: 700 1rem var(--serif); }
 html[data-theme="dark"] .steps li::before { background: var(--accent); color: var(--accent-ink); }
 .steps li span { padding-top: .2rem; }
+.steps li .btn { margin-left: auto; flex: none; }
 .ex-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: .8rem; }
 .ex, .ex-item { padding: 1rem; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface-2); }
 .ex p, .ex-item p { margin: .5rem 0; }

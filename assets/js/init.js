@@ -187,6 +187,7 @@
   document.addEventListener("visibilitychange", function () { if (!document.hidden) TD.controllaBlocco(); });
   if (TD.archivioBloccato()) TD.mostraBloccoArchivio();
   else TD.render();
+  if (TD.aiuto && typeof TD.aiuto.riprova === "function") { try { TD.aiuto.riprova(); } catch (e) {} }
 
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
     window.addEventListener("load", function () {
