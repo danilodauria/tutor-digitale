@@ -8,7 +8,7 @@ window.TD = window.TD || {};
 (function () {
   "use strict";
 
-  TD.VERSIONE = "1.17.1";
+  TD.VERSIONE = "1.18.0";
   TD.MODO = TD.MODO || "tutor";
   const KEY = TD.MODO === "allievo" ? "tutor-digitale-allievo:v1:db" : "tutor-digitale:v1:db";
   TD.CHIAVE = KEY;
@@ -155,18 +155,27 @@ window.TD = window.TD || {};
     const base = await crypto.subtle.importKey("raw", enc.encode(String(password)), "PBKDF2", false, ["deriveKey"]);
     return crypto.subtle.deriveKey({ name: "PBKDF2", salt: sale, iterations: giri, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   }
+  const ALF_RECUPERO = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const LUNGH_CHIAVE_RECUPERO = 24;
   let chiaveArchivio = null, saleArchivio = "", giriArchivio = GIRI_ARCHIVIO;
+  let chiaveMaestra = null, chiaveBusta = null, recuperoBusta = null;
   let attesaScrittura = null, codaScrittura = Promise.resolve();
   let timerBlocco = null, ultimaAttivita = Date.now();
-  function scriviCifrato(json) {
+  async function cifraDati(json, chiave) {
     const iv = crypto.getRandomValues(new Uint8Array(12));
+    let dati = enc.encode(json), compresso = false;
+    if (haCompressione) { try { dati = await comprimiBytes(dati); compresso = true; } catch (e) {} }
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, chiave, dati));
+    return { cifra: { nome: "AES-GCM-256", iv: b64u(iv) }, compresso: compresso, dati: b64u(ct) };
+  }
+  function scriviCifrato(json) {
     return Promise.resolve().then(async function () {
-      let dati = enc.encode(json), compresso = false;
-      if (haCompressione) { try { dati = await comprimiBytes(dati); compresso = true; } catch (e) {} }
-      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, chiaveArchivio, dati));
-      const busta = { formato: FORMATO_ARCHIVIO, versione: 1, aggiornato: new Date().toISOString(),
+      const dc = await cifraDati(json, chiaveArchivio);
+      const busta = { formato: FORMATO_ARCHIVIO, versione: chiaveBusta ? 2 : 1, aggiornato: new Date().toISOString(),
         kdf: { nome: "PBKDF2-SHA-256", giri: giriArchivio, sale: saleArchivio },
-        cifra: { nome: "AES-GCM-256", iv: b64u(iv) }, compresso: compresso, dati: b64u(ct) };
+        cifra: dc.cifra, compresso: dc.compresso, dati: dc.dati };
+      if (chiaveBusta) busta.chiave = { nome: "AES-GCM-256", iv: chiaveBusta.iv, dati: chiaveBusta.dati };
+      if (chiaveBusta && recuperoBusta) busta.recupero = Object.assign({}, recuperoBusta);
       try { localStorage.setItem(KEY_CIFRATO, JSON.stringify(busta)); }
       catch (e) { throw new Error("Spazio del browser pieno: esporta un backup e libera spazio."); }
     });
@@ -217,23 +226,78 @@ window.TD = window.TD || {};
     avviaTimerBlocco();
     return v;
   };
-  async function apriBusta(password) {
-    if (!crypto || !crypto.subtle) throw new Error("Serve una connessione sicura (https) o l'app installata.");
+  /* avvolge la chiave maestra (32 byte) con una chiave ricavata da un segreto:
+     password dell'archivio oppure chiave di recupero */
+  async function avvolgiMaestra(segreto, bytes, giri) {
+    const sale = crypto.getRandomValues(new Uint8Array(16));
+    const kek = await derivaArchivio(segreto, sale, giri);
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, kek, bytes));
+    return { sale: b64u(sale), giri: giri, iv: b64u(iv), dati: b64u(ct) };
+  }
+  function normalizzaRecupero(codice) { return String(codice || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+  TD.formattaChiaveRecupero = function (codice) { return normalizzaRecupero(codice).replace(/(.{4})(?=.)/g, "$1-"); };
+  function nuovaChiaveRecupero() {
+    let out = "", buf = new Uint8Array(64);
+    while (out.length < LUNGH_CHIAVE_RECUPERO) {
+      crypto.getRandomValues(buf);
+      for (let i = 0; i < buf.length && out.length < LUNGH_CHIAVE_RECUPERO; i++) {
+        const lim = 256 - (256 % ALF_RECUPERO.length);
+        if (buf[i] >= lim) continue;
+        out += ALF_RECUPERO[buf[i] % ALF_RECUPERO.length];
+      }
+    }
+    return out;
+  }
+  function leggiBusta() {
     const raw = localStorage.getItem(KEY_CIFRATO);
     if (!raw) throw new Error("Non c'è un archivio protetto su questo dispositivo.");
     let b;
     try { b = TD.jsonSicuro(raw); } catch (e) { throw new Error("Archivio protetto danneggiato."); }
     if (!b || b.formato !== FORMATO_ARCHIVIO || !b.dati || !b.kdf || !b.cifra) throw new Error("Archivio protetto non riconosciuto.");
-    const giri = Math.min(2000000, Math.max(100000, Number(b.kdf.giri) || GIRI_ARCHIVIO));
-    const sale = deb64u(b.kdf.sale);
-    const chiave = await derivaArchivio(password, sale, giri);
+    return b;
+  }
+  async function apriDati(chiave, b, msg) {
     let chiaro;
     try { chiaro = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: deb64u(b.cifra.iv) }, chiave, deb64u(b.dati))); }
-    catch (e) { throw new Error("Password sbagliata o archivio danneggiato."); }
+    catch (e) { throw new Error(msg || "Password sbagliata o archivio danneggiato."); }
     if (b.compresso) chiaro = await decomprimiBytes(chiaro);
     let obj; try { obj = TD.jsonSicuro(dec.decode(chiaro)); } catch (e) { throw new Error("Archivio protetto danneggiato."); }
     if (!obj || !Array.isArray(obj.clienti)) throw new Error("Archivio protetto non valido.");
-    return { db: normalizza(obj), chiave: chiave, sale: b.kdf.sale, giri: giri };
+    return normalizza(obj);
+  }
+  async function apriBusta(password) {
+    if (!crypto || !crypto.subtle) throw new Error("Serve una connessione sicura (https) o l'app installata.");
+    const b = leggiBusta();
+    const giri = Math.min(2000000, Math.max(100000, Number(b.kdf.giri) || GIRI_ARCHIVIO));
+    const sale = deb64u(b.kdf.sale);
+    const kek = await derivaArchivio(password, sale, giri);
+    let dataKey = kek, masterBytes = null, wrapper = null;
+    if (b.chiave && b.chiave.iv && b.chiave.dati) {
+      try { masterBytes = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: deb64u(b.chiave.iv) }, kek, deb64u(b.chiave.dati))); }
+      catch (e) { throw new Error("Password sbagliata o archivio danneggiato."); }
+      if (masterBytes.length !== 32) throw new Error("Archivio protetto danneggiato.");
+      dataKey = await crypto.subtle.importKey("raw", masterBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+      wrapper = { iv: b.chiave.iv, dati: b.chiave.dati };
+    }
+    const db = await apriDati(dataKey, b);
+    return { db: db, chiave: dataKey, masterBytes: masterBytes, chiaveBusta: wrapper, sale: b.kdf.sale, giri: giri, recupero: b.recupero || null };
+  }
+  async function apriConRecupero(codice) {
+    if (!crypto || !crypto.subtle) throw new Error("Serve una connessione sicura (https) o l'app installata.");
+    const b = leggiBusta();
+    if (!b.chiave || !b.recupero || !b.recupero.sale || !b.recupero.iv || !b.recupero.dati) throw new Error("Questo archivio non ha una chiave di recupero.");
+    const norm = normalizzaRecupero(codice);
+    if (norm.length !== LUNGH_CHIAVE_RECUPERO) throw new Error("Chiave di recupero non valida.");
+    const giri = Math.min(2000000, Math.max(100000, Number(b.recupero.giri) || GIRI_ARCHIVIO));
+    const kek = await derivaArchivio(norm, deb64u(b.recupero.sale), giri);
+    let masterBytes;
+    try { masterBytes = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: deb64u(b.recupero.iv) }, kek, deb64u(b.recupero.dati))); }
+    catch (e) { throw new Error("Chiave di recupero sbagliata."); }
+    if (masterBytes.length !== 32) throw new Error("Chiave di recupero sbagliata.");
+    const dataKey = await crypto.subtle.importKey("raw", masterBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+    const db = await apriDati(dataKey, b, "Archivio protetto danneggiato.");
+    return { db: db, chiave: dataKey, masterBytes: masterBytes, chiaveBusta: { iv: b.chiave.iv, dati: b.chiave.dati }, recupero: b.recupero, busta: b };
   }
   TD.attivaArchivioCifrato = async function (password, minuti) {
     if (TD.MODO === "allievo") throw new Error("Questa protezione è solo del programma del tutor.");
@@ -243,24 +307,29 @@ window.TD = window.TD || {};
     TD.timbra(TD.db, false);
     TD.db.impostazioni.bloccoMinuti = Math.min(120, Math.max(1, Number(minuti) || 5));
     try { localStorage.setItem(KEY_MINUTI, String(TD.db.impostazioni.bloccoMinuti)); } catch (e) {}
-    const sale = crypto.getRandomValues(new Uint8Array(16));
-    const chiave = await derivaArchivio(password, sale, GIRI_ARCHIVIO);
-    const vecchiaChiave = chiaveArchivio, vecchioSale = saleArchivio, vecchiGiri = giriArchivio;
-    chiaveArchivio = chiave; saleArchivio = b64u(sale); giriArchivio = GIRI_ARCHIVIO;
+    const masterBytes = crypto.getRandomValues(new Uint8Array(32));
+    const chiave = await crypto.subtle.importKey("raw", masterBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+    const w = await avvolgiMaestra(password, masterBytes, GIRI_ARCHIVIO);
+    const vecchiaChiave = chiaveArchivio, vecchiaMaestra = chiaveMaestra, vecchiaBusta = chiaveBusta, vecchiaRec = recuperoBusta;
+    const vecchioSale = saleArchivio, vecchiGiri = giriArchivio;
+    chiaveArchivio = chiave; chiaveMaestra = masterBytes; chiaveBusta = { iv: w.iv, dati: w.dati }; recuperoBusta = null;
+    saleArchivio = w.sale; giriArchivio = w.giri;
     try {
       await scriviCifrato(JSON.stringify(TD.db));
       localStorage.removeItem(KEY);
       bloccato = false; avviaTimerBlocco();
       return true;
     } catch (e) {
-      chiaveArchivio = vecchiaChiave; saleArchivio = vecchioSale; giriArchivio = vecchiGiri;
+      chiaveArchivio = vecchiaChiave; chiaveMaestra = vecchiaMaestra; chiaveBusta = vecchiaBusta; recuperoBusta = vecchiaRec;
+      saleArchivio = vecchioSale; giriArchivio = vecchiGiri;
       throw e;
     }
   };
   TD.sbloccaArchivio = async function (password) {
     const r = await apriBusta(password);
     TD.db = r.db; TD.timbra(TD.db, true);
-    chiaveArchivio = r.chiave; saleArchivio = r.sale; giriArchivio = r.giri;
+    chiaveArchivio = r.chiave; chiaveMaestra = r.masterBytes; chiaveBusta = r.chiaveBusta; recuperoBusta = r.recupero;
+    saleArchivio = r.sale; giriArchivio = r.giri;
     bloccato = false;
     TD.applicaPersonali(); avviaTimerBlocco();
     return true;
@@ -268,7 +337,7 @@ window.TD = window.TD || {};
   TD.bloccaArchivio = async function () {
     if (TD.MODO === "allievo" || !TD.archivioAttivo() || bloccato) return false;
     try { await TD.attendiSalvataggio(); } catch (e) {}
-    chiaveArchivio = null; bloccato = true;
+    chiaveArchivio = null; chiaveMaestra = null; chiaveBusta = null; recuperoBusta = null; bloccato = true;
     fermaTimerBlocco();
     TD.db = vuoto();
     try { if (typeof CustomEvent !== "undefined") document.dispatchEvent(new CustomEvent("td:archivio-bloccato")); } catch (e) {}
@@ -282,10 +351,96 @@ window.TD = window.TD || {};
     TD.db = db; TD.timbra(TD.db, true);
     localStorage.setItem(KEY, JSON.stringify(TD.db));
     localStorage.removeItem(KEY_CIFRATO);
-    chiaveArchivio = null; bloccato = false;
+    chiaveArchivio = null; chiaveMaestra = null; chiaveBusta = null; recuperoBusta = null; bloccato = false;
     fermaTimerBlocco();
     try { localStorage.removeItem(KEY_MINUTI); } catch (e) {}
     TD.applicaPersonali();
+    return true;
+  };
+  /* cambio password: la chiave maestra resta la stessa, cambia solo il suo involucro */
+  TD.cambiaPasswordArchivio = async function (attuale, nuova) {
+    if (TD.MODO === "allievo") throw new Error("Questa protezione è solo del programma del tutor.");
+    if (!TD.archivioAttivo()) throw new Error("L'archivio non è protetto.");
+    if (TD.archivioBloccato()) throw new Error("Sblocca prima l'archivio.");
+    if (String(nuova || "").length < 8) throw new Error("La nuova password deve avere almeno 8 caratteri.");
+    if (String(nuova) === String(attuale || "")) throw new Error("La nuova password deve essere diversa da quella attuale.");
+    await TD.attendiSalvataggio();
+    const r = await apriBusta(attuale);
+    let masterBytes = r.masterBytes, dataKey = r.chiave;
+    if (!masterBytes) {
+      masterBytes = crypto.getRandomValues(new Uint8Array(32));
+      dataKey = await crypto.subtle.importKey("raw", masterBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+      const w = await avvolgiMaestra(nuova, masterBytes, GIRI_ARCHIVIO);
+      const dc = await cifraDati(JSON.stringify(TD.db), dataKey);
+      const busta = { formato: FORMATO_ARCHIVIO, versione: 2, aggiornato: new Date().toISOString(),
+        kdf: { nome: "PBKDF2-SHA-256", giri: w.giri, sale: w.sale }, chiave: { nome: "AES-GCM-256", iv: w.iv, dati: w.dati },
+        cifra: dc.cifra, compresso: dc.compresso, dati: dc.dati };
+      try { localStorage.setItem(KEY_CIFRATO, JSON.stringify(busta)); } catch (e) { throw new Error("Spazio del browser pieno: esporta un backup e libera spazio."); }
+      chiaveArchivio = dataKey; chiaveMaestra = masterBytes; chiaveBusta = { iv: w.iv, dati: w.dati }; recuperoBusta = null;
+      saleArchivio = w.sale; giriArchivio = w.giri;
+    } else {
+      const w = await avvolgiMaestra(nuova, masterBytes, GIRI_ARCHIVIO);
+      const b = leggiBusta();
+      b.kdf = { nome: "PBKDF2-SHA-256", giri: w.giri, sale: w.sale };
+      b.chiave = { nome: "AES-GCM-256", iv: w.iv, dati: w.dati };
+      b.aggiornato = new Date().toISOString();
+      try { localStorage.setItem(KEY_CIFRATO, JSON.stringify(b)); } catch (e) { throw new Error("Spazio del browser pieno: esporta un backup e libera spazio."); }
+      chiaveArchivio = dataKey; chiaveMaestra = masterBytes; chiaveBusta = { iv: w.iv, dati: w.dati }; recuperoBusta = r.recupero;
+      saleArchivio = w.sale; giriArchivio = w.giri;
+    }
+    avviaTimerBlocco();
+    return true;
+  };
+  TD.haChiaveRecupero = function () {
+    if (TD.MODO === "allievo") return false;
+    try { const b = TD.jsonSicuro(localStorage.getItem(KEY_CIFRATO) || "null"); return !!(b && b.formato === FORMATO_ARCHIVIO && b.chiave && b.recupero); } catch (e) { return false; }
+  };
+  TD.creaChiaveRecupero = async function (password) {
+    if (TD.MODO === "allievo") throw new Error("Questa protezione è solo del programma del tutor.");
+    if (!TD.archivioAttivo()) throw new Error("L'archivio non è protetto.");
+    if (TD.archivioBloccato()) throw new Error("Sblocca prima l'archivio.");
+    await TD.attendiSalvataggio();
+    const r = await apriBusta(password);
+    const raw = nuovaChiaveRecupero();
+    let masterBytes = r.masterBytes, dataKey = r.chiave, wPass = null;
+    if (!masterBytes) {
+      masterBytes = crypto.getRandomValues(new Uint8Array(32));
+      dataKey = await crypto.subtle.importKey("raw", masterBytes, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+      wPass = await avvolgiMaestra(password, masterBytes, GIRI_ARCHIVIO);
+    }
+    const wRec = await avvolgiMaestra(raw, masterBytes, GIRI_ARCHIVIO);
+    const rec = { nome: "PBKDF2-SHA-256", giri: wRec.giri, sale: wRec.sale, iv: wRec.iv, dati: wRec.dati, creato: new Date().toISOString() };
+    let b;
+    if (wPass) {
+      const dc = await cifraDati(JSON.stringify(TD.db), dataKey);
+      b = { formato: FORMATO_ARCHIVIO, versione: 2, aggiornato: new Date().toISOString(),
+        kdf: { nome: "PBKDF2-SHA-256", giri: wPass.giri, sale: wPass.sale }, chiave: { nome: "AES-GCM-256", iv: wPass.iv, dati: wPass.dati },
+        cifra: dc.cifra, compresso: dc.compresso, dati: dc.dati, recupero: rec };
+    } else {
+      b = leggiBusta();
+      b.recupero = rec; b.aggiornato = new Date().toISOString();
+    }
+    try { localStorage.setItem(KEY_CIFRATO, JSON.stringify(b)); } catch (e) { throw new Error("Spazio del browser pieno: esporta un backup e libera spazio."); }
+    chiaveArchivio = dataKey; chiaveMaestra = masterBytes; chiaveBusta = { iv: b.chiave.iv, dati: b.chiave.dati }; recuperoBusta = rec;
+    saleArchivio = b.kdf.sale; giriArchivio = b.kdf.giri;
+    avviaTimerBlocco();
+    return TD.formattaChiaveRecupero(raw);
+  };
+  TD.sbloccaConRecupero = async function (codice, nuovaPassword) {
+    if (TD.MODO === "allievo") throw new Error("Questa protezione è solo del programma del tutor.");
+    if (String(nuovaPassword || "").length < 8) throw new Error("La nuova password deve avere almeno 8 caratteri.");
+    const r = await apriConRecupero(codice);
+    const w = await avvolgiMaestra(nuovaPassword, r.masterBytes, GIRI_ARCHIVIO);
+    const b = r.busta;
+    b.kdf = { nome: "PBKDF2-SHA-256", giri: w.giri, sale: w.sale };
+    b.chiave = { nome: "AES-GCM-256", iv: w.iv, dati: w.dati };
+    b.aggiornato = new Date().toISOString();
+    try { localStorage.setItem(KEY_CIFRATO, JSON.stringify(b)); } catch (e) { throw new Error("Spazio del browser pieno: esporta un backup e libera spazio."); }
+    TD.db = r.db; TD.timbra(TD.db, true);
+    chiaveArchivio = r.chiave; chiaveMaestra = r.masterBytes; chiaveBusta = { iv: w.iv, dati: w.dati }; recuperoBusta = r.recupero;
+    saleArchivio = w.sale; giriArchivio = w.giri;
+    bloccato = false;
+    TD.applicaPersonali(); avviaTimerBlocco();
     return true;
   };
 

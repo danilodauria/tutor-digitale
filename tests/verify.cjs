@@ -951,6 +951,47 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     const ris = TD.unisciDati(TD.db, altro); TD.salva(); await TD.attendiSalvataggio();
     ok(ris.aggiunti === 1 && TD.db.clienti.some((c) => c.id === "seg3"), "archivio cifrato: la sincronizzazione unisce i dati");
     ok(ctx.localStorage.getItem(chiaveCifrata).indexOf("Sara") < 0 && !ctx.localStorage.getItem(chiave), "archivio cifrato: dopo la sincronizzazione resta solo la busta cifrata");
+    const bustaV2 = JSON.parse(ctx.localStorage.getItem(chiaveCifrata));
+    ok(bustaV2.versione === 2 && !!bustaV2.chiave && !!bustaV2.chiave.iv && !!bustaV2.chiave.dati, "archivio cifrato: busta a chiave maestra con involucro della password");
+    let cpErr = false;
+    try { await TD.cambiaPasswordArchivio("password-sbagliata", "nuova-password-uno"); } catch (e) { cpErr = true; }
+    ok(cpErr && TD.archivioAttivo() && !TD.archivioBloccato(), "cambio password: la password attuale sbagliata viene rifiutata");
+    let cpUguale = false;
+    try { await TD.cambiaPasswordArchivio("lampada-fiume-ottobre", "lampada-fiume-ottobre"); } catch (e) { cpUguale = true; }
+    ok(cpUguale, "cambio password: la nuova password deve essere diversa da quella attuale");
+    await TD.cambiaPasswordArchivio("lampada-fiume-ottobre", "nuova-password-uno");
+    ok(JSON.parse(ctx.localStorage.getItem(chiaveCifrata)).kdf.sale !== JSON.parse(busta2).kdf.sale, "cambio password: la busta usa un sale nuovo");
+    await TD.bloccaArchivio();
+    let vecchia = false;
+    try { await TD.sbloccaArchivio("lampada-fiume-ottobre"); } catch (e) { vecchia = true; }
+    ok(vecchia && TD.archivioBloccato(), "cambio password: la vecchia password non apre più");
+    await TD.sbloccaArchivio("nuova-password-uno");
+    ok(!TD.archivioBloccato() && TD.db.clienti.some((c) => c.id === "seg3"), "cambio password: la nuova password apre con tutti i dati");
+    let recErr = false;
+    try { await TD.creaChiaveRecupero("password-sbagliata"); } catch (e) { recErr = true; }
+    ok(recErr && !TD.haChiaveRecupero(), "chiave di recupero: senza la password giusta non si crea");
+    const codiceRec = await TD.creaChiaveRecupero("nuova-password-uno");
+    ok(TD.haChiaveRecupero() && /^[A-Z0-9]{4}(-[A-Z0-9]{4}){5}$/.test(codiceRec), "chiave di recupero: creata in 6 gruppi leggibili");
+    const bustaRec = JSON.parse(ctx.localStorage.getItem(chiaveCifrata));
+    ok(bustaRec.recupero && bustaRec.recupero.sale && bustaRec.recupero.iv && bustaRec.recupero.dati && JSON.stringify(bustaRec).indexOf(codiceRec.replace(/-/g, "")) < 0 && JSON.stringify(TD.db).indexOf(codiceRec.replace(/-/g, "")) < 0, "chiave di recupero: la busta contiene solo l'involucro, mai la chiave in chiaro");
+    ok(JSON.stringify(bustaRec).indexOf("Segreta") < 0, "chiave di recupero: i dati restano cifrati");
+    await TD.bloccaArchivio();
+    let recSbagliata = false;
+    try { await TD.sbloccaConRecupero("AAAA-BBBB-CCCC-DDDD-EEEE-FFFF", "password-recupero-1"); } catch (e) { recSbagliata = true; }
+    ok(recSbagliata && TD.archivioBloccato(), "chiave di recupero: una chiave sbagliata non apre");
+    await TD.sbloccaConRecupero(codiceRec, "password-recupero-1");
+    ok(!TD.archivioBloccato() && TD.db.clienti.some((c) => c.id === "seg3"), "chiave di recupero: apre l'archivio e imposta la nuova password");
+    await TD.bloccaArchivio();
+    let dopoRec = false;
+    try { await TD.sbloccaArchivio("nuova-password-uno"); } catch (e) { dopoRec = true; }
+    ok(dopoRec && TD.archivioBloccato(), "chiave di recupero: la password dimenticata non apre più");
+    await TD.sbloccaArchivio("password-recupero-1");
+    ok(!TD.archivioBloccato() && TD.db.clienti.some((c) => c.id === "seg3"), "chiave di recupero: la nuova password impostata apre");
+    await TD.cambiaPasswordArchivio("password-recupero-1", "password-finale-2");
+    await TD.bloccaArchivio();
+    await TD.sbloccaConRecupero(codiceRec.toLowerCase(), "password-recupero-2");
+    ok(!TD.archivioBloccato() && TD.db.clienti.some((c) => c.id === "seg3"), "chiave di recupero: resta valida dopo il cambio password e ignora maiuscole e trattini");
+    await TD.cambiaPasswordArchivio("password-recupero-2", "lampada-fiume-ottobre");
     let tolta = false;
     try { await TD.disattivaArchivioCifrato("password-sbagliata"); } catch (e) { tolta = true; }
     ok(tolta && TD.archivioAttivo(), "archivio cifrato: la password sbagliata non toglie la protezione");
@@ -963,8 +1004,9 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     ok(['tutor-digitale-archivio', 'FORMATO_ARCHIVIO', 'PBKDF2-SHA-256', 'AES-GCM-256', 'TD.bloccaArchivio', 'TD.attendiSalvataggio', 'if (bloccato) return false'].every((x) => coreSrc.includes(x)), "archivio cifrato: busta, cifratura e blocco nel nucleo");
     ok(coreSrc.includes('TD.MODO === "tutor" && bustaGrezza()') && coreSrc.includes('TD.MODO !== "allievo" && bloccato'), "archivio cifrato: l'app Allievo non entra nel blocco del tutor");
     const initSrc = leggi("assets/js/init.js"), altSrc = leggi("assets/js/views-altro.js"), syncSrc = leggi("assets/js/sync.js");
-    ok(initSrc.includes("Archivio protetto") && initSrc.includes("sbloccaArchivio") && initSrc.includes('visibilitychange'), "archivio cifrato: schermata di blocco e controllo al ritorno sulla pagina");
+    ok(initSrc.includes("Archivio protetto") && initSrc.includes("sbloccaArchivio") && initSrc.includes('visibilitychange') && initSrc.includes("recuperoForm") && initSrc.includes("sbloccaConRecupero") && initSrc.includes("haChiaveRecupero"), "archivio cifrato: schermata di blocco, recupero con chiave e controllo al ritorno sulla pagina");
     ok(altSrc.includes("attivaBlocco") && altSrc.includes("minBlo") && altSrc.includes("bloccaOra") && altSrc.includes("Togli la password"), "archivio cifrato: protezione, minuti, blocco immediato e rimozione nelle impostazioni");
+    ok(altSrc.includes("cambiaPw") && altSrc.includes("chiaveRec") && altSrc.includes("cambiaPasswordArchivio") && altSrc.includes("creaChiaveRecupero") && altSrc.includes("foglioChiaveRecupero") && altSrc.includes("recPdf") && typeof TD.foglioChiaveRecupero === "function", "archivio cifrato: cambio password, chiave di recupero e foglio stampabile nelle impostazioni");
     ok(altSrc.includes("archivioBloccato") && syncSrc.includes("td:archivio-bloccato") && syncSrc.includes("archivioBloccato"), "archivio cifrato: backup e sincronizzazione si fermano con l'archivio bloccato");
     /* app Allievo: un archivio cifrato del tutor non deve chiedere la password */
     const storeA = {};
@@ -981,6 +1023,41 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     ["data-lezioni.js", "data-quiz.js", "data-documenti.js", "core.js"].forEach((f) => vm.runInContext(leggi("assets/js/" + f), ctxA, { filename: f }));
     ok(ctxA.TD.archivioBloccato() === false && ctxA.TD.archivioAttivo() === false, "app Allievo: nessuna richiesta di password del tutor");
     ok(Array.isArray(ctxA.TD.db.clienti) && !ctxA.TD.db.clienti.length, "app Allievo: carica il proprio archivio vuoto, non la busta del tutor");
+  }
+
+  /* 27-bis. compatibilità con la busta vecchia (versione 1) */
+  {
+    const chiave = TD.CHIAVE, chiaveCifrata = chiave + ":cifrato";
+    const dbPrima = TD.db, rawPrima = store[chiave], cifPrima = store[chiaveCifrata];
+    const b64 = (u) => Buffer.from(u).toString("base64").replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    TD.db = JSON.parse(JSON.stringify(dbPrima));
+    const encL = new TextEncoder();
+    const sale = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    const base = await crypto.subtle.importKey("raw", encL.encode("vecchia-password"), "PBKDF2", false, ["deriveKey"]);
+    const k = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: sale, iterations: 100000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, k, encL.encode(JSON.stringify({ clienti: [{ id: "leg", nome: "Vecchio" }] }))));
+    store[chiaveCifrata] = JSON.stringify({ formato: "tutor-digitale-archivio", versione: 1, aggiornato: new Date().toISOString(), kdf: { nome: "PBKDF2-SHA-256", giri: 100000, sale: b64(sale) }, cifra: { nome: "AES-GCM-256", iv: b64(iv) }, compresso: false, dati: b64(ct) });
+    delete store[chiave];
+    await TD.sbloccaArchivio("vecchia-password");
+    ok(TD.db.clienti.length === 1 && TD.db.clienti[0].nome === "Vecchio", "archivio vecchio: la busta versione 1 si apre con la password");
+    await TD.cambiaPasswordArchivio("vecchia-password", "password-vecchia-nuova");
+    const b2 = JSON.parse(store[chiaveCifrata]);
+    ok(b2.versione === 2 && b2.chiave && b2.kdf.sale && TD.db.clienti[0].nome === "Vecchio", "archivio vecchio: il cambio password lo converte alla chiave maestra");
+    await TD.bloccaArchivio();
+    let v1vecchia = false;
+    try { await TD.sbloccaArchivio("vecchia-password"); } catch (e) { v1vecchia = true; }
+    ok(v1vecchia && TD.archivioBloccato(), "archivio vecchio: dopo il cambio la password vecchia non apre");
+    await TD.sbloccaArchivio("password-vecchia-nuova");
+    ok(TD.db.clienti[0].nome === "Vecchio", "archivio vecchio: la nuova password apre i dati convertiti");
+    const codLegacy = await TD.creaChiaveRecupero("password-vecchia-nuova");
+    await TD.bloccaArchivio();
+    await TD.sbloccaConRecupero(codLegacy, "password-vecchia-recupero");
+    ok(!TD.archivioBloccato() && TD.db.clienti[0].nome === "Vecchio", "archivio vecchio: dopo il cambio si può creare e usare la chiave di recupero");
+    await TD.disattivaArchivioCifrato("password-vecchia-recupero");
+    TD.db = dbPrima;
+    if (rawPrima == null) delete store[chiave]; else store[chiave] = rawPrima;
+    if (cifPrima == null) delete store[chiaveCifrata]; else store[chiaveCifrata] = cifPrima;
+    delete store[chiave + ":minuti"];
   }
 
   /* 19. sincronizzazione: unione di due archivi (13) */

@@ -32,16 +32,27 @@
       box.setAttribute("role", "dialog");
       box.setAttribute("aria-modal", "true");
       box.setAttribute("aria-labelledby", "bloccoTitolo");
+      const haRec = TD.haChiaveRecupero();
       box.innerHTML = '<form class="modal-box form" id="bloccoForm">' +
         '<h1 id="bloccoTitolo">' + TD.icona("lock") + " Archivio protetto</h1>" +
         '<p>I dati dei clienti sono cifrati su questo dispositivo. Scrivi la password per aprirli.</p>' +
         '<label class="field"><span>Password</span><input type="password" name="pw" autocomplete="current-password" required autofocus></label>' +
         '<label class="check"><input type="checkbox" name="vedi"> Mostra la password</label>' +
         '<p class="muted text-small" data-err role="alert"></p>' +
-        '<div class="actions"><button class="btn btn-primary btn-lg" type="submit">' + TD.icona("lock") + "Sblocca</button></div>" +
-        '<p class="muted text-small">Se hai dimenticato la password, l\'archivio non si può aprire. Tieni un backup cifrato aggiornato e la sua password in un posto sicuro.</p></form>';
+        '<div class="actions"><button class="btn btn-primary btn-lg" type="submit">' + TD.icona("lock") + " Sblocca</button>" +
+        (haRec ? '<button class="btn btn-ghost" type="button" id="apriRecupero">Ho perso la password</button>' : "") + "</div>" +
+        '<p class="muted text-small">' + (haRec ? "Se hai dimenticato la password, usa la chiave di recupero che hai stampato." : "Se hai dimenticato la password, l'archivio non si può aprire. Tieni un backup cifrato aggiornato e la sua password in un posto sicuro.") + "</p></form>" +
+        '<form class="modal-box form" id="recuperoForm" hidden>' +
+        '<h1>' + TD.icona("lock") + " Chiave di recupero</h1>" +
+        "<p>Scrivi la chiave di recupero che hai stampato e scegli una nuova password per l'archivio.</p>" +
+        '<label class="field"><span>Chiave di recupero</span><input type="text" name="rec" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" required></label>' +
+        '<label class="field"><span>Nuova password</span><input type="password" name="p1" autocomplete="new-password" minlength="8" required></label>' +
+        '<label class="field"><span>Ripeti la nuova password</span><input type="password" name="p2" autocomplete="new-password" required></label>' +
+        '<p class="muted text-small" data-err role="alert"></p>' +
+        '<div class="actions"><button class="btn btn-primary btn-lg" type="submit">' + TD.icona("lock") + " Apri l'archivio</button>" +
+        '<button class="btn btn-ghost" type="button" data-indietro>Torna alla password</button></div></form>';
       document.body.appendChild(box);
-      const f = box.querySelector("form");
+      const f = box.querySelector("#bloccoForm");
       f.vedi.onchange = function () { f.pw.type = f.vedi.checked ? "text" : "password"; };
       f.onsubmit = async function (e) {
         e.preventDefault();
@@ -56,6 +67,26 @@
         } catch (x) {
           err.textContent = x.message || "Password sbagliata.";
           f.pw.value = ""; f.pw.focus();
+        } finally { bottone.disabled = false; }
+      };
+      const rf = box.querySelector("#recuperoForm");
+      const apriRec = box.querySelector("#apriRecupero");
+      if (apriRec) apriRec.onclick = function () { f.hidden = true; rf.hidden = false; rf.rec.focus(); };
+      rf.querySelector("[data-indietro]").onclick = function () { rf.hidden = true; f.hidden = false; f.pw.focus(); };
+      rf.onsubmit = async function (e) {
+        e.preventDefault();
+        const err = rf.querySelector("[data-err]"), bottone = rf.querySelector('button[type="submit"]');
+        if (rf.p1.value.length < 8) { err.textContent = "La nuova password deve avere almeno 8 caratteri."; return; }
+        if (rf.p1.value !== rf.p2.value) { err.textContent = "Le due password non coincidono."; return; }
+        bottone.disabled = true;
+        try {
+          await TD.sbloccaConRecupero(rf.rec.value, rf.p1.value);
+          TD.nascondiBloccoArchivio();
+          TD.applicaAspetto(); TD.aggiornaChip(); TD.render();
+          TD.toast("Archivio aperto con la chiave di recupero. Nuova password salvata.");
+        } catch (x) {
+          err.textContent = x.message || "Chiave di recupero sbagliata.";
+          rf.rec.focus();
         } finally { bottone.disabled = false; }
       };
       f.pw.focus();

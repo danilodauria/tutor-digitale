@@ -1,5 +1,11 @@
 # Versioni
 
+## 1.18.0 · 15 dicembre 2026
+
+- **Cambio password dell'archivio protetto**: in **Impostazioni › Archivio protetto** c'è **«Cambia password»**. Chiede la password attuale e la nuova (almeno 8 caratteri, diversa dalla precedente). La chiave che cifra i dati resta la stessa: cambia solo il suo involucro, quindi i dati non vengono riscritti e la chiave di recupero, se presente, resta valida. La password vecchia non apre più l'archivio. Un archivio della versione precedente viene convertito automaticamente alla prima modifica. Test su password attuale sbagliata, nuova uguale alla vecchia, riapertura con la nuova password e vecchia rifiutata.
+- **Chiave di recupero da stampare**: **«Crea chiave di recupero»** genera una chiave di 24 caratteri in 6 gruppi leggibili, la mostra una sola volta e permette di scaricare un **foglio PDF da stampare** con la chiave e le istruzioni. Nel browser resta solo l'involucro cifrato della chiave maestra, mai la chiave in chiaro. Se la password viene dimenticata, dalla schermata **«Archivio protetto»** si sceglie **«Ho perso la password»**, si scrive la chiave e si imposta una nuova password. Una chiave sbagliata non apre; creando una nuova chiave, la vecchia smette di funzionare. Test su creazione, assenza della chiave in chiaro, apertura con chiave giusta e sbagliata, nuova password, chiave ancora valida dopo il cambio password e conversione di un archivio vecchio.
+- Cache aggiornata alla 1.18.0.
+
 ## 1.17.1 · 15 dicembre 2026
 
 - **Kit senza partecipante scelto**: per un ente o gruppo, il kit creato senza scegliere la persona non porta più all'app Allievo gli attestati di tutti i partecipanti. L'elenco resta vuoto, così i codici degli altri non vengono esposti; per una persona singola arrivano solo i suoi attestati.

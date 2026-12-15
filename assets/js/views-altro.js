@@ -173,6 +173,38 @@
   });
 
   /* --------------------------------------------------------------- impostazioni */
+  /* foglio stampabile con la chiave di recupero dell'archivio */
+  function foglioChiaveRecupero(codice) {
+    const d = new TD.Documento({ titolo: "Chiave di recupero", piede: "Tutor Digitale · chiave di recupero" });
+    d.intestazione(TD.db.profilo, "Chiave di recupero dell'archivio");
+    d.h1("Chiave di recupero");
+    d.p("Questo foglio apre l'archivio cifrato del tutor se la password viene dimenticata. Conservalo in un posto sicuro, separato dal dispositivo.", { size: 28 });
+    d.h2("La tua chiave di recupero");
+    d.p(codice, { size: 44, peso: 700, colore: "#1d3557" });
+    d.h2("Come si usa");
+    d.p("Nella schermata «Archivio protetto» scegli «Ho perso la password», scrivi questa chiave e scegli una nuova password. La chiave resta valida anche dopo il cambio della password.", { size: 28 });
+    d.h2("Attenzione");
+    d.p("Chi trova questo foglio può aprire l'archivio senza la password. Non darlo agli allievi e non conservarlo insieme a un backup non cifrato. Se lo perdi o pensi che qualcuno lo abbia visto, crea una nuova chiave dalle Impostazioni: la vecchia smette di funzionare.", { size: 28, peso: 700 });
+    d.piccolo("Creato il " + TD.dataLunga(TD.oggi()) + ". La chiave non viene salvata nel programma: questo foglio è l'unica copia.");
+    return d.chiudi();
+  }
+  TD.foglioChiaveRecupero = foglioChiaveRecupero;
+  function mostraChiaveRecupero(codice) {
+    const box = document.createElement("div");
+    box.className = "modal";
+    box.innerHTML = '<div class="modal-box" role="dialog" aria-modal="true"><h2>Chiave di recupero creata</h2>' +
+      '<p><strong>Stampa o copia subito questa chiave: non verrà mostrata di nuovo.</strong> Serve ad aprire l\'archivio se dimentichi la password.</p>' +
+      '<label class="field"><span>Chiave di recupero</span><textarea readonly rows="2" class="code" id="recCod">' + E(codice) + '</textarea></label>' +
+      '<p class="muted text-small">Chi ha questo foglio può aprire l\'archivio. Tienilo separato dal dispositivo e lontano dagli allievi. La chiave resta valida anche dopo aver cambiato password.</p>' +
+      '<div class="actions"><button class="btn btn-primary" type="button" id="recPdf">' + I("download") + 'Scarica il foglio da stampare (PDF)</button><button class="btn" type="button" id="recCopia">' + I("copy") + 'Copia la chiave</button><button class="btn btn-ghost" type="button" data-chiudi>Ho stampato e conservato la chiave</button></div></div>';
+    document.body.appendChild(box);
+    function chiudi() { box.remove(); }
+    box.querySelector("[data-chiudi]").onclick = chiudi;
+    box.querySelector("#recPdf").onclick = function () { TD.scaricaPdf(foglioChiaveRecupero(codice), "chiave-recupero-tutor-digitale.pdf", { titolo: "Chiave di recupero" }); };
+    box.querySelector("#recCopia").onclick = function () { TD.scambio.copia(codice).then(function (ok) { TD.toast(ok ? "Chiave di recupero copiata." : "Copia non riuscita: trascrivila dal foglio."); }); };
+    box.addEventListener("click", function (e) { if (e.target === box) chiudi(); });
+  }
+
   TD.rotta("/impostazioni", function (app) {
     const pr = TD.db.profilo, imp = TD.db.impostazioni;
     let usato = 0; try { usato = Math.max((localStorage.getItem("tutor-digitale:v1:db") || "").length, (localStorage.getItem("tutor-digitale:v1:db:cifrato") || "").length); } catch (e) {}
@@ -194,8 +226,10 @@
             (TD.archivioAttivo()
               ? '<p><span class="pill ok">' + I("check") + "attivo</span> I dati dei clienti sono cifrati su questo dispositivo. Dopo " + TD.minutiBlocco() + ' minuti senza uso l\'archivio si blocca e chiede la password.</p>' +
                 '<label class="field"><span>Blocca dopo</span><select id="minBlo">' + [1, 5, 10, 15, 30, 60].map(function (n) { return '<option value="' + n + '"' + (n === TD.minutiBlocco() ? " selected" : "") + ">" + n + (n === 1 ? " minuto" : " minuti") + "</option>"; }).join("") + '</select></label>' +
+                '<p class="muted text-small">' + (TD.haChiaveRecupero() ? '<span class="pill ok">' + I("check") + "chiave di recupero attiva</span> Se dimentichi la password puoi aprire l\'archivio con la chiave di recupero che hai stampato. Creandone una nuova, la precedente smette di funzionare." : 'Non hai ancora una chiave di recupero: se dimentichi la password l\'archivio non si apre. Creala e stampala, poi conservala separata dal dispositivo.') + '</p>' +
+                '<div class="actions"><button class="btn" type="button" id="cambiaPw">' + I("lock") + 'Cambia password</button><button class="btn" type="button" id="chiaveRec">' + I("key") + (TD.haChiaveRecupero() ? 'Crea nuova chiave di recupero' : 'Crea chiave di recupero') + '</button></div>' +
                 '<div class="actions"><button class="btn" type="button" id="bloccaOra">' + I("lock") + "Blocca ora</button>" + '<button class="btn btn-ghost" type="button" id="togliBlocco">Togli la password</button></div>' +
-                '<p class="muted text-small">La password non viene salvata. Se la perdi, l\'archivio non si apre: tieni un backup cifrato aggiornato e la sua password in un posto sicuro. Il backup e la sincronizzazione funzionano normalmente quando l\'archivio è aperto.</p>'
+                '<p class="muted text-small">La password non viene salvata. Tieni un backup cifrato aggiornato e la sua password in un posto sicuro. Il backup e la sincronizzazione funzionano normalmente quando l\'archivio è aperto.</p>'
               : '<p>I dati sono in chiaro nel browser del dispositivo. Se lo presti a un allievo, una password all\'avvio e il blocco automatico proteggono clienti, registro e documenti.</p><div class="actions"><button class="btn btn-primary" type="button" id="attivaBlocco">' + I("lock") + "Proteggi l'archivio</button></div>" +
                 '<p class="muted text-small">La password resta solo nella tua testa: il programma non la salva e non può recuperarla. Scegli una frase di tre o quattro parole.</p>') +
           "</section>" +
@@ -244,6 +278,27 @@
         TD.toast("Archivio protetto. Dopo 5 minuti senza uso si blocca.");
         TD.render();
       } catch (e) { TD.toast(e.message); }
+    };
+    const cambiaPw = document.getElementById("cambiaPw");
+    if (cambiaPw) cambiaPw.onclick = async function () {
+      const att = await TD.chiediPassword("Cambia password", "Prima scrivi la password attuale dell'archivio.", false);
+      if (!att) return;
+      const nuova = await TD.chiediPassword("Nuova password", "Scegli la nuova password di almeno 8 caratteri. La chiave di recupero, se presente, resta valida.", true);
+      if (!nuova) return;
+      try {
+        await TD.cambiaPasswordArchivio(att, nuova);
+        TD.toast("Password cambiata. La prossima volta usa quella nuova.");
+        TD.render();
+      } catch (e) { TD.toast(e.message); }
+    };
+    const chiaveRec = document.getElementById("chiaveRec");
+    if (chiaveRec) chiaveRec.onclick = async function () {
+      if (TD.haChiaveRecupero() && !TD.conferma("Creare una nuova chiave di recupero? La precedente non funzionerà più: tieni quella nuova in un posto sicuro.")) return;
+      const pw = await TD.chiediPassword("Chiave di recupero", "Scrivi la password dell'archivio. Poi verrà creata una chiave di recupero da stampare: con la chiave apri l'archivio se dimentichi la password.", false);
+      if (!pw) return;
+      let codice;
+      try { codice = await TD.creaChiaveRecupero(pw); } catch (e) { TD.toast(e.message); return; }
+      mostraChiaveRecupero(codice);
     };
     const minBlo = document.getElementById("minBlo");
     if (minBlo) minBlo.onchange = function () { const n = TD.impostaMinutiBlocco(Number(minBlo.value)); TD.toast("Blocco automatico dopo " + n + (n === 1 ? " minuto" : " minuti") + " senza uso."); TD.render(); };
