@@ -14,6 +14,54 @@
   TD.logoImg = new Image();
   TD.logoImg.src = (TD.MODO === "allievo" ? "../" : "") + "assets/img/icon-512.png";
 
+  /* ------------------------------------------------------------ archivio bloccato (38)
+     Finché non si scrive la password nessun dato dei clienti è nella pagina. */
+  TD.nascondiBloccoArchivio = function () {
+    const box = document.getElementById("bloccoArchivio");
+    if (box) box.remove();
+    document.body.classList.remove("archivio-bloccato");
+  };
+  TD.mostraBloccoArchivio = function () {
+    if (TD.MODO === "allievo") return;
+    document.body.classList.add("archivio-bloccato");
+    let box = document.getElementById("bloccoArchivio");
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "bloccoArchivio";
+      box.className = "blocco-archivio";
+      box.setAttribute("role", "dialog");
+      box.setAttribute("aria-modal", "true");
+      box.setAttribute("aria-labelledby", "bloccoTitolo");
+      box.innerHTML = '<form class="modal-box form" id="bloccoForm">' +
+        '<h1 id="bloccoTitolo">' + TD.icona("lock") + " Archivio protetto</h1>" +
+        '<p>I dati dei clienti sono cifrati su questo dispositivo. Scrivi la password per aprirli.</p>' +
+        '<label class="field"><span>Password</span><input type="password" name="pw" autocomplete="current-password" required autofocus></label>' +
+        '<label class="check"><input type="checkbox" name="vedi"> Mostra la password</label>' +
+        '<p class="muted text-small" data-err role="alert"></p>' +
+        '<div class="actions"><button class="btn btn-primary btn-lg" type="submit">' + TD.icona("lock") + "Sblocca</button></div>" +
+        '<p class="muted text-small">Se hai dimenticato la password, l\'archivio non si può aprire. Tieni un backup cifrato aggiornato e la sua password in un posto sicuro.</p></form>';
+      document.body.appendChild(box);
+      const f = box.querySelector("form");
+      f.vedi.onchange = function () { f.pw.type = f.vedi.checked ? "text" : "password"; };
+      f.onsubmit = async function (e) {
+        e.preventDefault();
+        const err = f.querySelector("[data-err]"), bottone = f.querySelector('button[type="submit"]');
+        if (!f.pw.value) { err.textContent = "Scrivi la password."; return; }
+        bottone.disabled = true;
+        try {
+          await TD.sbloccaArchivio(f.pw.value);
+          TD.nascondiBloccoArchivio();
+          TD.applicaAspetto(); TD.aggiornaChip(); TD.render();
+          TD.toast("Archivio sbloccato.");
+        } catch (x) {
+          err.textContent = x.message || "Password sbagliata.";
+          f.pw.value = ""; f.pw.focus();
+        } finally { bottone.disabled = false; }
+      };
+      f.pw.focus();
+    }
+  };
+
   TD.applicaAspetto = function () {
     const imp = TD.db.impostazioni || {};
     let t = imp.tema;
@@ -105,7 +153,9 @@
   menu();
   TD.aggiornaChip();
   window.addEventListener("hashchange", TD.render);
-  TD.render();
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) TD.controllaBlocco(); });
+  if (TD.archivioBloccato()) TD.mostraBloccoArchivio();
+  else TD.render();
 
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
     window.addEventListener("load", function () {

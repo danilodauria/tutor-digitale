@@ -64,7 +64,7 @@ const store = {};
 const ctx = {
   console, Date, Math, JSON, Promise, setTimeout, clearTimeout, setInterval: () => 0, Blob: class {}, TextEncoder,
   crypto: globalThis.crypto, URL, navigator: { onLine: true }, Response, CompressionStream, DecompressionStream, TextDecoder, btoa, atob, Uint8Array, Uint32Array, ArrayBuffer, File,
-  localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = String(v); } },
+  localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } },
   location: { hash: "#/" }, history: { replaceState() {} },
   matchMedia: () => ({ matches: false }), addEventListener() {},
   document: { querySelectorAll: () => [], getElementById: () => null, addEventListener() {}, documentElement: { classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {} }, createElement: () => ({ getContext: () => ({}) }) }
@@ -705,6 +705,79 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     const appA = leggi("assets/js/app-allievo.js");
     ok(appA.includes("unisciAttestati") && appA.includes('TD.rotta("/attestati"') && appA.includes('TD.rotta("/attestato/:codice"') && appA.includes("TD.qr.svg") && appA.includes("annullato"), "app Allievo: elenco, dettaglio con QR e stato annullato");
     ok(appA.includes("I miei attestati") && appA.includes("#/attestati") && appA.includes("attestati.length"), "app Allievo: gli attestati sono in home e nel profilo");
+  }
+
+  /* 27. archivio cifrato con blocco automatico (38) */
+  {
+    const chiave = TD.CHIAVE, chiaveCifrata = chiave + ":cifrato";
+    const primoDb = TD.db, primoRaw = store[chiave];
+    TD.db = JSON.parse(JSON.stringify(primoDb));
+    TD.db.clienti = (TD.db.clienti || []).concat([{ id: "seg1", nome: "Maria", cognome: "Riservata" }]);
+    TD.db.impostazioni = Object.assign({}, TD.db.impostazioni);
+    delete store[chiave]; delete store[chiaveCifrata];
+    await TD.attivaArchivioCifrato("lampada-fiume-ottobre", 5);
+    ok(TD.archivioAttivo() && !TD.archivioBloccato(), "archivio cifrato: protezione attiva e archivio aperto");
+    ok(!ctx.localStorage.getItem(chiave), "archivio cifrato: la copia in chiaro viene tolta dal browser");
+    const busta1 = ctx.localStorage.getItem(chiaveCifrata);
+    ok(!!busta1 && JSON.parse(busta1).formato === "tutor-digitale-archivio" && busta1.indexOf("Riservata") < 0, "archivio cifrato: busta cifrata senza nomi in chiaro");
+    ok(JSON.parse(busta1).kdf.giri >= 300000 && JSON.parse(busta1).kdf.sale && JSON.parse(busta1).cifra.iv, "archivio cifrato: PBKDF2, sale e IV presenti");
+    TD.db.clienti.push({ id: "seg2", nome: "Luca" });
+    ok(TD.salva() === true, "archivio cifrato: il salvataggio è accettato mentre è aperto");
+    await TD.attendiSalvataggio();
+    const busta2 = ctx.localStorage.getItem(chiaveCifrata);
+    ok(busta2 !== busta1 && busta2.indexOf("Luca") < 0, "archivio cifrato: ogni salvataggio riscrive la busta senza nomi");
+    ok(TD.minutiBlocco() === 5, "archivio cifrato: blocco predefinito dopo 5 minuti");
+    TD.impostaMinutiBlocco(10); await TD.attendiSalvataggio();
+    ok(TD.minutiBlocco() === 10 && ctx.localStorage.getItem(chiave + ":minuti") === "10", "archivio cifrato: i minuti di blocco si salvano anche fuori dalla busta");
+    ok(TD.controllaBlocco() === false, "archivio cifrato: non si blocca subito dopo l'uso");
+    await TD.bloccaArchivio();
+    ok(TD.archivioBloccato() && TD.db.clienti.length === 0, "archivio cifrato: il blocco toglie i dati dalla memoria");
+    const bustaBloccata = ctx.localStorage.getItem(chiaveCifrata);
+    ok(TD.salva() === false && ctx.localStorage.getItem(chiaveCifrata) === bustaBloccata, "archivio cifrato: da bloccato non scrive e non cancella la busta");
+    let rifiutata = false;
+    try { await TD.sbloccaArchivio("password-sbagliata"); } catch (e) { rifiutata = true; }
+    ok(rifiutata && TD.archivioBloccato(), "archivio cifrato: la password sbagliata non apre l'archivio");
+    await TD.sbloccaArchivio("lampada-fiume-ottobre");
+    ok(!TD.archivioBloccato() && TD.db.clienti.some((c) => c.id === "seg2"), "archivio cifrato: la password giusta riapre tutti i dati");
+    const cif = await S.cifraBackup("backup-frase-2026", TD.db);
+    ok(S.eBackupCifrato(cif) && JSON.stringify(cif).indexOf("Riservata") < 0, "archivio cifrato: il backup cifrato funziona con l'archivio protetto");
+    const riaperto = await S.decifraBackup("backup-frase-2026", cif);
+    ok(riaperto.clienti.length === TD.db.clienti.length && riaperto.clienti.some((c) => c.id === "seg2"), "archivio cifrato: il backup riapre gli stessi dati");
+    const altro = JSON.parse(JSON.stringify(TD.db));
+    altro.clienti.push({ id: "seg3", nome: "Sara", _m: Date.now() + 1000 });
+    const ris = TD.unisciDati(TD.db, altro); TD.salva(); await TD.attendiSalvataggio();
+    ok(ris.aggiunti === 1 && TD.db.clienti.some((c) => c.id === "seg3"), "archivio cifrato: la sincronizzazione unisce i dati");
+    ok(ctx.localStorage.getItem(chiaveCifrata).indexOf("Sara") < 0 && !ctx.localStorage.getItem(chiave), "archivio cifrato: dopo la sincronizzazione resta solo la busta cifrata");
+    let tolta = false;
+    try { await TD.disattivaArchivioCifrato("password-sbagliata"); } catch (e) { tolta = true; }
+    ok(tolta && TD.archivioAttivo(), "archivio cifrato: la password sbagliata non toglie la protezione");
+    await TD.disattivaArchivioCifrato("lampada-fiume-ottobre");
+    ok(!TD.archivioAttivo() && !ctx.localStorage.getItem(chiaveCifrata) && ctx.localStorage.getItem(chiave) && !ctx.localStorage.getItem(chiave + ":minuti"), "archivio cifrato: la password giusta riporta l'archivio in chiaro e toglie i minuti");
+    TD.db = primoDb;
+    if (primoRaw == null) delete store[chiave]; else store[chiave] = primoRaw;
+    delete store[chiaveCifrata]; delete store[chiave + ":minuti"];
+    const coreSrc = leggi("assets/js/core.js");
+    ok(['tutor-digitale-archivio', 'FORMATO_ARCHIVIO', 'PBKDF2-SHA-256', 'AES-GCM-256', 'TD.bloccaArchivio', 'TD.attendiSalvataggio', 'if (bloccato) return false'].every((x) => coreSrc.includes(x)), "archivio cifrato: busta, cifratura e blocco nel nucleo");
+    ok(coreSrc.includes('TD.MODO === "tutor" && bustaGrezza()') && coreSrc.includes('TD.MODO !== "allievo" && bloccato'), "archivio cifrato: l'app Allievo non entra nel blocco del tutor");
+    const initSrc = leggi("assets/js/init.js"), altSrc = leggi("assets/js/views-altro.js"), syncSrc = leggi("assets/js/sync.js");
+    ok(initSrc.includes("Archivio protetto") && initSrc.includes("sbloccaArchivio") && initSrc.includes('visibilitychange'), "archivio cifrato: schermata di blocco e controllo al ritorno sulla pagina");
+    ok(altSrc.includes("attivaBlocco") && altSrc.includes("minBlo") && altSrc.includes("bloccaOra") && altSrc.includes("Togli la password"), "archivio cifrato: protezione, minuti, blocco immediato e rimozione nelle impostazioni");
+    ok(altSrc.includes("archivioBloccato") && syncSrc.includes("td:archivio-bloccato") && syncSrc.includes("archivioBloccato"), "archivio cifrato: backup e sincronizzazione si fermano con l'archivio bloccato");
+    /* app Allievo: un archivio cifrato del tutor non deve chiedere la password */
+    const storeA = {};
+    storeA["tutor-digitale-allievo:v1:db"] = JSON.stringify({ formato: "tutor-digitale-archivio", dati: "x", kdf: {}, cifra: {} });
+    const ctxA = {
+      console, Date, Math, JSON, Promise, setTimeout, clearTimeout, setInterval: () => 0, crypto: globalThis.crypto,
+      TextEncoder, TextDecoder, btoa, atob, Blob, Response, CompressionStream, DecompressionStream, Uint8Array, Uint32Array, ArrayBuffer,
+      navigator: {}, addEventListener() {}, localStorage: { getItem: (k) => storeA[k] || null, setItem: (k, v) => { storeA[k] = String(v); }, removeItem: (k) => { delete storeA[k]; } },
+      document: { querySelectorAll: () => [], getElementById: () => null, addEventListener() {}, documentElement: { classList: { toggle() {}, add() {}, remove() {} }, setAttribute() {} } }
+    };
+    ctxA.window = ctxA; ctxA.self = ctxA;
+    ctxA.TD = { MODO: "allievo" };
+    vm.createContext(ctxA);
+    ["data-lezioni.js", "data-quiz.js", "data-documenti.js", "core.js"].forEach((f) => vm.runInContext(leggi("assets/js/" + f), ctxA, { filename: f }));
+    ok(ctxA.TD.archivioBloccato() === false && ctxA.TD.archivioAttivo() === false, "app Allievo: nessuna richiesta di password del tutor");
+    ok(Array.isArray(ctxA.TD.db.clienti) && !ctxA.TD.db.clienti.length, "app Allievo: carica il proprio archivio vuoto, non la busta del tutor");
   }
 
   /* 19. sincronizzazione: unione di due archivi (13) */

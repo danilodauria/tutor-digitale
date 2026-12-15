@@ -8,10 +8,17 @@ window.TD = window.TD || {};
 (function () {
   "use strict";
 
-  TD.VERSIONE = "1.16.0";
+  TD.VERSIONE = "1.17.0";
   TD.MODO = TD.MODO || "tutor";
   const KEY = TD.MODO === "allievo" ? "tutor-digitale-allievo:v1:db" : "tutor-digitale:v1:db";
   TD.CHIAVE = KEY;
+  /* archivio cifrato con blocco automatico (38): l'archivio protetto sta in
+     una chiave separata, così non resta mai una copia in chiaro accanto. */
+  const FORMATO_ARCHIVIO = "tutor-digitale-archivio";
+  const KEY_CIFRATO = KEY + ":cifrato";
+  const KEY_MINUTI = KEY + ":minuti";
+  const GIRI_ARCHIVIO = 310000;
+  let bloccato = false;
 
   /* ------------------------------------------------------------ archivio */
   function vuoto() {
@@ -27,15 +34,27 @@ window.TD = window.TD || {};
       creato: new Date().toISOString()
     };
   }
+  function normalizza(d) {
+    const base = vuoto();
+    Object.keys(base).forEach(function (k) { if (d[k] == null) d[k] = base[k]; });
+    Object.keys(base.profilo).forEach(function (k) { if (d.profilo[k] == null) d.profilo[k] = base.profilo[k]; });
+    return d;
+  }
+  /* busta cifrata presente: non si legge nulla finché non si sblocca */
+  function bustaGrezza() {
+    try {
+      const raw = localStorage.getItem(KEY_CIFRATO);
+      if (!raw) return null;
+      const o = TD.jsonSicuro(raw);
+      return o && o.formato === FORMATO_ARCHIVIO && o.dati ? o : null;
+    } catch (e) { return null; }
+  }
   function carica() {
+    if (TD.MODO === "tutor" && bustaGrezza()) { bloccato = true; return vuoto(); }
     try {
       const raw = localStorage.getItem(KEY);
       if (!raw) return vuoto();
-      const d = JSON.parse(raw);
-      const base = vuoto();
-      Object.keys(base).forEach(function (k) { if (d[k] == null) d[k] = base[k]; });
-      Object.keys(base.profilo).forEach(function (k) { if (d.profilo[k] == null) d.profilo[k] = base.profilo[k]; });
-      return d;
+      return normalizza(TD.jsonSicuro(raw));
     } catch (e) { return vuoto(); }
   }
   TD.db = carica();
@@ -107,6 +126,169 @@ window.TD = window.TD || {};
   TD.COLLEZIONI_SYNC = COLLEZIONI;
   TD.timbra(TD.db, true);
 
+  /* ------------------------------------------------------------ archivio cifrato e blocco automatico (38)
+     La password non viene mai salvata: serve a ricavare una chiave AES-GCM
+     (PBKDF2), tenuta solo in memoria. Il file locale contiene solo la busta
+     cifrata. Dopo i minuti scelti la chiave e i dati in memoria si cancellano. */
+  const enc = new TextEncoder(), dec = new TextDecoder();
+  const haCompressione = typeof CompressionStream !== "undefined" && typeof DecompressionStream !== "undefined";
+  function b64u(bytes) {
+    let s = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  function deb64u(str) {
+    const s = atob(String(str || "").replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, ""));
+    const u = new Uint8Array(s.length);
+    for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+    return u;
+  }
+  async function comprimiBytes(bytes) {
+    const flusso = new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(flusso).arrayBuffer());
+  }
+  async function decomprimiBytes(bytes) {
+    const flusso = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return new Uint8Array(await new Response(flusso).arrayBuffer());
+  }
+  async function derivaArchivio(password, sale, giri) {
+    const base = await crypto.subtle.importKey("raw", enc.encode(String(password)), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", salt: sale, iterations: giri, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  let chiaveArchivio = null, saleArchivio = "", giriArchivio = GIRI_ARCHIVIO;
+  let attesaScrittura = null, codaScrittura = Promise.resolve();
+  let timerBlocco = null, ultimaAttivita = Date.now();
+  function scriviCifrato(json) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    return Promise.resolve().then(async function () {
+      let dati = enc.encode(json), compresso = false;
+      if (haCompressione) { try { dati = await comprimiBytes(dati); compresso = true; } catch (e) {} }
+      const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, chiaveArchivio, dati));
+      const busta = { formato: FORMATO_ARCHIVIO, versione: 1, aggiornato: new Date().toISOString(),
+        kdf: { nome: "PBKDF2-SHA-256", giri: giriArchivio, sale: saleArchivio },
+        cifra: { nome: "AES-GCM-256", iv: b64u(iv) }, compresso: compresso, dati: b64u(ct) };
+      try { localStorage.setItem(KEY_CIFRATO, JSON.stringify(busta)); }
+      catch (e) { throw new Error("Spazio del browser pieno: esporta un backup e libera spazio."); }
+    });
+  }
+  function pianificaSalvataggio() {
+    attesaScrittura = JSON.stringify(TD.db);
+    codaScrittura = codaScrittura.then(async function () {
+      while (attesaScrittura) {
+        const json = attesaScrittura; attesaScrittura = null;
+        await scriviCifrato(json);
+      }
+    }).catch(function (e) { TD.toast(e.message || "Non riesco a salvare l'archivio cifrato."); });
+  }
+  TD.attendiSalvataggio = function () { return codaScrittura; };
+  TD.archivioAttivo = function () { return TD.MODO !== "allievo" && !!localStorage.getItem(KEY_CIFRATO); };
+  TD.archivioBloccato = function () { return TD.MODO !== "allievo" && bloccato; };
+  /* i minuti stanno anche in una chiave semplice (non sono dati personali):
+     così il valore resta giusto anche se l'ultimo salvataggio cifrato è in corso */
+  function minutiPreferiti() {
+    try { const m = Number(localStorage.getItem(KEY_MINUTI)); return m >= 1 && m <= 120 ? m : 0; } catch (e) { return 0; }
+  }
+  TD.minutiBlocco = function () {
+    const n = minutiPreferiti() || Number((TD.db.impostazioni || {}).bloccoMinuti);
+    return n >= 1 && n <= 120 ? n : 5;
+  };
+  function fermaTimerBlocco() { if (timerBlocco) { clearInterval(timerBlocco); timerBlocco = null; } }
+  function avviaTimerBlocco() {
+    fermaTimerBlocco();
+    ultimaAttivita = Date.now();
+    if (TD.MODO === "allievo" || !TD.archivioAttivo()) return;
+    timerBlocco = setInterval(function () { TD.controllaBlocco(); }, 15000);
+  }
+  TD.controllaBlocco = function () {
+    if (bloccato || !TD.archivioAttivo()) return false;
+    if (Date.now() - ultimaAttivita < TD.minutiBlocco() * 60000) return false;
+    TD.bloccaArchivio();
+    return true;
+  };
+  function segnaAttivita() { ultimaAttivita = Date.now(); }
+  if (typeof document !== "undefined" && document.addEventListener) {
+    ["pointerdown", "keydown", "touchstart", "wheel"].forEach(function (n) { document.addEventListener(n, segnaAttivita, { passive: true }); });
+  }
+  TD.impostaMinutiBlocco = function (n) {
+    const v = Math.min(120, Math.max(1, Number(n) || 5));
+    TD.db.impostazioni.bloccoMinuti = v;
+    try { localStorage.setItem(KEY_MINUTI, String(v)); } catch (e) {}
+    TD.salva();
+    avviaTimerBlocco();
+    return v;
+  };
+  async function apriBusta(password) {
+    if (!crypto || !crypto.subtle) throw new Error("Serve una connessione sicura (https) o l'app installata.");
+    const raw = localStorage.getItem(KEY_CIFRATO);
+    if (!raw) throw new Error("Non c'è un archivio protetto su questo dispositivo.");
+    let b;
+    try { b = TD.jsonSicuro(raw); } catch (e) { throw new Error("Archivio protetto danneggiato."); }
+    if (!b || b.formato !== FORMATO_ARCHIVIO || !b.dati || !b.kdf || !b.cifra) throw new Error("Archivio protetto non riconosciuto.");
+    const giri = Math.min(2000000, Math.max(100000, Number(b.kdf.giri) || GIRI_ARCHIVIO));
+    const sale = deb64u(b.kdf.sale);
+    const chiave = await derivaArchivio(password, sale, giri);
+    let chiaro;
+    try { chiaro = new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: deb64u(b.cifra.iv) }, chiave, deb64u(b.dati))); }
+    catch (e) { throw new Error("Password sbagliata o archivio danneggiato."); }
+    if (b.compresso) chiaro = await decomprimiBytes(chiaro);
+    let obj; try { obj = TD.jsonSicuro(dec.decode(chiaro)); } catch (e) { throw new Error("Archivio protetto danneggiato."); }
+    if (!obj || !Array.isArray(obj.clienti)) throw new Error("Archivio protetto non valido.");
+    return { db: normalizza(obj), chiave: chiave, sale: b.kdf.sale, giri: giri };
+  }
+  TD.attivaArchivioCifrato = async function (password, minuti) {
+    if (TD.MODO === "allievo") throw new Error("Questa protezione è solo del programma del tutor.");
+    if (!crypto || !crypto.subtle) throw new Error("Serve una connessione sicura (https) o l'app installata.");
+    if (String(password || "").length < 8) throw new Error("La password deve avere almeno 8 caratteri.");
+    if (TD.archivioAttivo()) throw new Error("L'archivio è già protetto: sbloccalo prima di cambiare password.");
+    TD.timbra(TD.db, false);
+    TD.db.impostazioni.bloccoMinuti = Math.min(120, Math.max(1, Number(minuti) || 5));
+    try { localStorage.setItem(KEY_MINUTI, String(TD.db.impostazioni.bloccoMinuti)); } catch (e) {}
+    const sale = crypto.getRandomValues(new Uint8Array(16));
+    const chiave = await derivaArchivio(password, sale, GIRI_ARCHIVIO);
+    const vecchiaChiave = chiaveArchivio, vecchioSale = saleArchivio, vecchiGiri = giriArchivio;
+    chiaveArchivio = chiave; saleArchivio = b64u(sale); giriArchivio = GIRI_ARCHIVIO;
+    try {
+      await scriviCifrato(JSON.stringify(TD.db));
+      localStorage.removeItem(KEY);
+      bloccato = false; avviaTimerBlocco();
+      return true;
+    } catch (e) {
+      chiaveArchivio = vecchiaChiave; saleArchivio = vecchioSale; giriArchivio = vecchiGiri;
+      throw e;
+    }
+  };
+  TD.sbloccaArchivio = async function (password) {
+    const r = await apriBusta(password);
+    TD.db = r.db; TD.timbra(TD.db, true);
+    chiaveArchivio = r.chiave; saleArchivio = r.sale; giriArchivio = r.giri;
+    bloccato = false;
+    TD.applicaPersonali(); avviaTimerBlocco();
+    return true;
+  };
+  TD.bloccaArchivio = async function () {
+    if (TD.MODO === "allievo" || !TD.archivioAttivo() || bloccato) return false;
+    try { await TD.attendiSalvataggio(); } catch (e) {}
+    chiaveArchivio = null; bloccato = true;
+    fermaTimerBlocco();
+    TD.db = vuoto();
+    try { if (typeof CustomEvent !== "undefined") document.dispatchEvent(new CustomEvent("td:archivio-bloccato")); } catch (e) {}
+    if (TD.mostraBloccoArchivio) TD.mostraBloccoArchivio();
+    return true;
+  };
+  TD.disattivaArchivioCifrato = async function (password) {
+    const r = await apriBusta(password);
+    const db = bloccato ? r.db : TD.db;
+    if (!bloccato) { try { await TD.attendiSalvataggio(); } catch (e) {} }
+    TD.db = db; TD.timbra(TD.db, true);
+    localStorage.setItem(KEY, JSON.stringify(TD.db));
+    localStorage.removeItem(KEY_CIFRATO);
+    chiaveArchivio = null; bloccato = false;
+    fermaTimerBlocco();
+    try { localStorage.removeItem(KEY_MINUTI); } catch (e) {}
+    TD.applicaPersonali();
+    return true;
+  };
+
   /* unione di due archivi dello stesso tutor: vince la modifica più recente */
   TD.unisciDati = function (a, b) {
     const ris = { aggiunti: 0, aggiornati: 0, tolti: 0 };
@@ -150,12 +332,19 @@ window.TD = window.TD || {};
   };
 
   TD.salva = function () {
+    if (bloccato) return false;
     try { TD.timbra(TD.db, false); } catch (e) {}
+    if (TD.MODO === "tutor" && TD.archivioAttivo()) {
+      if (!chiaveArchivio) return false;
+      pianificaSalvataggio();
+      return true;
+    }
     try { localStorage.setItem(KEY, JSON.stringify(TD.db)); return true; }
     catch (e) { TD.toast("Spazio del browser pieno: esporta un backup e libera spazio."); return false; }
   };
-  TD.azzera = function () { TD.db = vuoto(); TD.timbra(TD.db, true); TD.salva(); TD.applicaPersonali(); };
+  TD.azzera = function () { if (bloccato) return false; TD.db = vuoto(); TD.timbra(TD.db, true); TD.salva(); TD.applicaPersonali(); };
   TD.importa = function (obj) {
+    if (bloccato) throw new Error("Sblocca prima l'archivio.");
     if (!obj || !Array.isArray(obj.clienti)) throw new Error("File non valido");
     const base = vuoto();
     Object.keys(base).forEach(function (k) { if (obj[k] == null) obj[k] = base[k]; });
@@ -383,6 +572,7 @@ window.TD = window.TD || {};
   };
   TD.vai = function (h) { if (location.hash === h) TD.render(); else location.hash = h; };
   TD.render = function () {
+    if (TD.archivioBloccato()) { if (TD.mostraBloccoArchivio) TD.mostraBloccoArchivio(); return; }
     TD.zitto();
     document.querySelectorAll(".modal").forEach(function (m) { m.remove(); });
     const percorso = (location.hash || "#/").slice(1) || "/";

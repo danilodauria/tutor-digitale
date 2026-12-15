@@ -175,7 +175,7 @@
   /* --------------------------------------------------------------- impostazioni */
   TD.rotta("/impostazioni", function (app) {
     const pr = TD.db.profilo, imp = TD.db.impostazioni;
-    let usato = 0; try { usato = (localStorage.getItem("tutor-digitale:v1:db") || "").length; } catch (e) {}
+    let usato = 0; try { usato = Math.max((localStorage.getItem("tutor-digitale:v1:db") || "").length, (localStorage.getItem("tutor-digitale:v1:db:cifrato") || "").length); } catch (e) {}
     app.innerHTML = TD.intest("Impostazioni", "Il tuo profilo compare su liberatorie, attestati, preventivi e ricevute.") +
       '<div class="wrap"><div class="grid-2">' +
         '<form class="card form" id="fp"><h2>' + I("user") + "Profilo del docente</h2>" +
@@ -190,6 +190,15 @@
           '<section class="card"><h2>' + I("eye") + 'Aspetto e lettura</h2><div class="field"><span>Tema</span>' + seg("tema", [["", "Automatico"], ["light", "Chiaro"], ["dark", "Scuro"]], imp.tema || "") + '</div><div class="field"><span>Dimensione dei caratteri</span>' + seg("caratteri", [["normale", "Normale"], ["grande", "Grande"], ["enorme", "Molto grande"]], imp.caratteri || "normale") + "</div></section>" +
           TD.cardAccessibilita() +
           '<section class="card"><h2>' + I("euro") + 'Listino</h2><p class="muted text-small">Prezzi di partenza proposti: modificali secondo la tua zona e la tua esperienza.</p><div id="listino"></div><div class="actions"><button class="btn btn-sm" id="addL">' + I("plus") + 'Voce</button><button class="btn btn-sm btn-primary" id="salvaL">' + I("check") + 'Salva listino</button><button class="btn btn-sm btn-ghost" id="resetL">Ripristina proposta</button><button class="btn btn-sm" id="pdfL">' + I("download") + "Listino PDF</button></div></section>" +
+          '<section class="card"><h2>' + I("lock") + 'Archivio protetto</h2>' +
+            (TD.archivioAttivo()
+              ? '<p><span class="pill ok">' + I("check") + "attivo</span> I dati dei clienti sono cifrati su questo dispositivo. Dopo " + TD.minutiBlocco() + ' minuti senza uso l\'archivio si blocca e chiede la password.</p>' +
+                '<label class="field"><span>Blocca dopo</span><select id="minBlo">' + [1, 5, 10, 15, 30, 60].map(function (n) { return '<option value="' + n + '"' + (n === TD.minutiBlocco() ? " selected" : "") + ">" + n + (n === 1 ? " minuto" : " minuti") + "</option>"; }).join("") + '</select></label>' +
+                '<div class="actions"><button class="btn" type="button" id="bloccaOra">' + I("lock") + "Blocca ora</button>" + '<button class="btn btn-ghost" type="button" id="togliBlocco">Togli la password</button></div>' +
+                '<p class="muted text-small">La password non viene salvata. Se la perdi, l\'archivio non si apre: tieni un backup cifrato aggiornato e la sua password in un posto sicuro. Il backup e la sincronizzazione funzionano normalmente quando l\'archivio è aperto.</p>'
+              : '<p>I dati sono in chiaro nel browser del dispositivo. Se lo presti a un allievo, una password all\'avvio e il blocco automatico proteggono clienti, registro e documenti.</p><div class="actions"><button class="btn btn-primary" type="button" id="attivaBlocco">' + I("lock") + "Proteggi l'archivio</button></div>" +
+                '<p class="muted text-small">La password resta solo nella tua testa: il programma non la salva e non può recuperarla. Scegli una frase di tre o quattro parole.</p>') +
+          "</section>" +
           '<section class="card"><h2>' + I("lock") + "Copia di sicurezza</h2><p>I dati sono solo su questo dispositivo (" + Math.round(usato / 1024) + ' kB usati). Esporta una copia ogni settimana e tienila anche su una chiavetta o nel cloud.</p>' +
             '<p class="text-small">' + (TD.db.esportato ? "Ultima copia: <strong>" + E(TD.dataIt(TD.db.esportato)) + "</strong>" + (giorniDa(TD.db.esportato) > 7 ? ' <span class="pill warn">più di una settimana fa</span>' : "") : '<span class="pill warn">Nessuna copia esportata finora</span>') + "</p>" +
             '<div class="actions"><button class="btn btn-primary" id="expC">' + I("lock") + 'Backup cifrato con password</button><label class="btn">' + I("upload") + 'Importa backup<input type="file" id="imp" accept="application/json,.json,.tdcifrato" hidden></label></div>' +
@@ -226,12 +235,35 @@
       TD.scaricaPdf(d.chiudi(), "listino-tutor-digitale.pdf", { titolo: "Listino" });
     };
     function marca() { const ora = new Date(); return TD.oggi() + "_" + String(ora.getHours()).padStart(2, "0") + String(ora.getMinutes()).padStart(2, "0"); }
+    const attivaBlocco = document.getElementById("attivaBlocco");
+    if (attivaBlocco) attivaBlocco.onclick = async function () {
+      const pw = await TD.chiediPassword("Proteggi l'archivio", "Scegli una password di almeno 8 caratteri (meglio una frase: «lampada-fiume-ottobre»). Servirà a ogni apertura del programma: <strong>se la perdi, i dati non si aprono più</strong>. Tieni un backup cifrato e la sua password in un posto sicuro.", true);
+      if (!pw) return;
+      try {
+        await TD.attivaArchivioCifrato(pw, 5);
+        TD.toast("Archivio protetto. Dopo 5 minuti senza uso si blocca.");
+        TD.render();
+      } catch (e) { TD.toast(e.message); }
+    };
+    const minBlo = document.getElementById("minBlo");
+    if (minBlo) minBlo.onchange = function () { const n = TD.impostaMinutiBlocco(Number(minBlo.value)); TD.toast("Blocco automatico dopo " + n + (n === 1 ? " minuto" : " minuti") + " senza uso."); TD.render(); };
+    const bloccaOra = document.getElementById("bloccaOra");
+    if (bloccaOra) bloccaOra.onclick = function () { TD.bloccaArchivio().then(function (ok) { if (ok) TD.toast("Archivio bloccato."); }); };
+    const togliBlocco = document.getElementById("togliBlocco");
+    if (togliBlocco) togliBlocco.onclick = async function () {
+      const pw = await TD.chiediPassword("Togli la password", "Scrivi la password dell'archivio. I dati torneranno in chiaro su questo dispositivo.", false);
+      if (!pw) return;
+      try { await TD.disattivaArchivioCifrato(pw); TD.toast("Password tolta: l'archivio è di nuovo in chiaro."); TD.render(); }
+      catch (e) { TD.toast(e.message); }
+    };
     document.getElementById("exp").onclick = function () {
+      if (TD.archivioBloccato()) { TD.toast("Sblocca prima l'archivio."); return; }
       if (!TD.conferma("Il backup non cifrato contiene in chiaro i dati dei clienti e la tua chiave di firma. Meglio il backup cifrato: continuare comunque?")) return;
       TD.db.esportato = new Date().toISOString(); TD.db.versione = TD.VERSIONE; TD.salva();
       TD.scarica(new Blob([JSON.stringify(TD.db, null, 1)], { type: "application/json" }), "tutor-digitale-backup_" + marca() + ".json");
     };
     document.getElementById("expC").onclick = async function () {
+      if (TD.archivioBloccato()) { TD.toast("Sblocca prima l'archivio."); return; }
       const pw = await TD.chiediPassword("Backup cifrato", "Scegli una password di almeno 8 caratteri (meglio una frase: «lampada-fiume-ottobre»). Servirà per riaprire la copia: <strong>se la perdi, la copia non si recupera</strong>.", true);
       if (!pw) return;
       try {

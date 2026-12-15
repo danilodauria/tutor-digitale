@@ -819,3 +819,10 @@ html.print-land .print-page { page: orizzontale; }
 .segni-video h3 { margin: 0 0 .5rem; font-size: 1.05rem; }
 .segni-video video { width: 100%; aspect-ratio: 16 / 9; border-radius: 12px; background: #000; }
 .segni-ricerca { max-width: 420px; margin-top: 1rem; }
+
+/* ----------------------------------------------------------- 1.17: archivio protetto */
+body.archivio-bloccato { overflow: hidden; }
+.blocco-archivio { position: fixed; inset: 0; z-index: 500; display: grid; place-items: center; padding: 1.2rem; background: rgba(15, 31, 54, .92); backdrop-filter: blur(6px); }
+.blocco-archivio .modal-box { width: min(460px, 100%); margin: 0; }
+.blocco-archivio h1 { display: flex; align-items: center; gap: .5rem; font-size: 1.5rem; }
+.blocco-archivio .ico { width: 1.4em; height: 1.4em; }

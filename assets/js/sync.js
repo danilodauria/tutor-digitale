@@ -14,6 +14,8 @@
   const URL_TUTOR = "https://danilodauria.github.io/tutor-digitale/";
   const PEZZO = 60000;
   const ST = { canale: null, stato: "fermo", log: [], ricevendo: Object.create(null), altri: Object.create(null) };
+  /* con l'archivio bloccato la sincronizzazione si ferma: niente unioni su dati vuoti */
+  document.addEventListener("td:archivio-bloccato", function () { if (ST.canale || ST.stato !== "fermo") ferma(); });
 
   function abbinamento() { return TD.db.sync && TD.db.sync.stanza ? TD.db.sync : null; }
   function nomeDispositivo() {
@@ -36,6 +38,7 @@
     registra("Inviato l'archivio (" + Math.round(testo.length / 1024) + " kB)");
   }
   async function ricevi(m) {
+    if (TD.archivioBloccato && TD.archivioBloccato()) return;
     if (m.t === "ciao" || m.t === "ciao2") {
       m.da = String(m.da || "dispositivo").slice(0, 30);
       ST.altri[m.da] = Date.now();
@@ -60,6 +63,7 @@
     } else if (m.t === "fatto") registra(m.da + " ha finito di unire");
   }
   async function avvia() {
+    if (TD.archivioBloccato && TD.archivioBloccato()) { TD.toast("Sblocca prima l'archivio."); return; }
     const a = abbinamento(); if (!a) return;
     ST.stato = "collegamento"; ridisegna();
     try {
