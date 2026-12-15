@@ -192,6 +192,7 @@
         '<ol class="review">' + e.dettagli.map(function (d) {
           return '<li class="' + (d.ok ? "ok" : "ko") + '"><span class="rv-mark">' + I(d.ok ? "check" : "x") + "</span><div><p><strong>" + E(d.testo) + "</strong>" + (d.proposta ? " — «" + E(d.proposta) + "»" : "") + "</p><p>Risposta: " + E(d.data || "—") + (d.ok ? "" : ' · <span class="muted">giusta: ' + E(d.giusta) + "</span>") + "</p></div></li>";
         }).join("") + "</ol></div>" : "") +
+      (e ? ripassoHtml(c, k) : "") +
       (k.compiti.length ? "<h3>Compiti pratici</h3><p class=\"muted text-small\">Approva o fai rifare ogni compito: l'esito torna all'allievo con la correzione. Quelli «da rifare» restano aperti per il prossimo kit.</p><ul class=\"task-list\">" + k.compiti.map(function (cp) {
         const r = (k.compitiAllievo || {})[cp.id] || {}, v = ((k.valutazioni || {}).compiti || {})[cp.id] || {};
         return '<li class="' + (r.fatto ? "" : "") + '"><span class="check">' + I(r.fatto ? "check" : "x") + "<span>" + E(cp.testo) + "<small>" + (r.fatto ? "L'allievo l'ha segnato come fatto" : "Non segnato come fatto") + (r.nota ? " · nota: " + E(r.nota) : "") + "</small></span></span>" + valuta("c", cp.id, v, r.fatto) + "</li>";
@@ -204,6 +205,35 @@
       }).join("") + "</div>" : "") +
       '<label class="field"><span>Il tuo commento per l\'allievo</span><textarea id="comm" rows="3">' + E(k.commento || (e ? (e.perc >= 80 ? "Ottimo lavoro! " : e.perc >= 60 ? "Bene, ci siamo quasi. " : "Ripassiamo insieme alla prossima lezione. ") : "Grazie per i compiti! ")) + "</textarea></label>" +
       '<div class="actions"><button class="btn btn-primary" id="bCorr">' + I("upload") + "Rimanda la correzione</button>" + (c.email ? '<a class="btn" id="mCorr" href="#">' + I("doc") + "Email</a>" : "") + '<button class="btn" id="cCorr">' + I("copy") + 'Copia come codice</button><button class="btn" id="qCorr">' + I("screen") + 'QR per il telefono</button><a class="btn btn-ghost" href="#/cliente/' + c.id + '?tab=allievo">Scheda cliente</a></div></section>';
+  }
+  function ripassoHtml(c, k) {
+    if (!TD.ripasso) return "";
+    const r = TD.ripasso.perPartecipante(c, k);
+    let corpo = "";
+    if (r.tuttoGiusto) {
+      corpo = '<p class="muted">Tutte le risposte sono giuste: non serve un ripasso mirato.</p>';
+    } else if (!r.lezioni.length && !r.guide.length) {
+      corpo = '<p class="muted">Le risposte sbagliate non hanno un collegamento diretto a una lezione o a una guida: non suggerisco ripassi inventati. Puoi rivederle insieme al prossimo incontro.</p>' +
+        (r.senzaCollegamento.length ? '<p class="muted text-small">Da rivedere: ' + r.senzaCollegamento.map(function (t) { return "«" + E(t) + "»"; }).join(", ") + "</p>" : "");
+    } else {
+      corpo = '<p class="muted">Dalle risposte sbagliate, ecco le lezioni e le guide collegate. Solo i collegamenti diretti: niente ripassi inventati.</p>';
+      if (r.lezioni.length) {
+        corpo += '<h3>Lezioni da ripassare</h3><ul class="ripasso-lista">' + r.lezioni.map(function (l) {
+          return '<li><a href="#/lezione/' + E(l.id) + '">' + I("book") + E(l.titolo) + "</a></li>";
+        }).join("") + "</ul>";
+      }
+      if (r.guide.length) {
+        corpo += '<h3>Guide collegate</h3><ul class="ripasso-lista">' + r.guide.map(function (g) {
+          return '<li><a href="#/guida/' + E(g.id) + '">' + I("screen") + E(g.titolo) + "</a> <span class=\"pill\">" + E(g.dispositivo) + "</span></li>";
+        }).join("") + "</ul>";
+      }
+      if (r.senzaCollegamento.length) {
+        corpo += '<p class="muted text-small">Senza collegamento a una lezione: ' + r.senzaCollegamento.map(function (t) { return "«" + E(t) + "»"; }).join(", ") + "</p>";
+      }
+      corpo += '<label class="field"><span>Messaggio pronto per l\'allievo</span><textarea id="ripMsg" rows="8" readonly>' + E(r.messaggio) + '</textarea></label>' +
+        '<div class="actions"><button class="btn" type="button" id="ripCop">' + I("copy") + 'Copia il messaggio</button><button class="btn" type="button" id="ripComm">' + I("pen") + "Metti nel commento</button></div>";
+    }
+    return '<section class="ripasso"><h2>' + I("book") + "Ripasso mirato per " + E(r.nome) + "</h2>" + corpo + "</section>";
   }
   function valuta(tipo, id, v, fatto) {
     const es = v.esito || (fatto ? "approvato" : "rifare");
@@ -243,6 +273,16 @@
       if (TD.sessioneRemota && TD.sessioneRemota.fase === "collegato") { await TD.inviaFileRemoto(TD.scambio.file(p, nome)); TD.toast("Correzione inviata nella sessione a distanza."); return; }
       const esito = await TD.scambio.condividi(TD.scambio.file(p, nome), "Correzione Tutor Digitale", "Apri questo file con l'app Tutor Digitale · Allievo");
       TD.toast(esito === "scaricato" ? "File salvato: allegalo all'email o al messaggio per l'allievo." : "Correzione pronta.");
+    };
+    const rc = document.getElementById("ripCop");
+    if (rc) rc.onclick = function () {
+      const t = (document.getElementById("ripMsg") || {}).value || "";
+      TD.scambio.copia(t).then(function (ok) { TD.toast(ok ? "Messaggio di ripasso copiato." : "Non riesco a copiare."); });
+    };
+    const rm = document.getElementById("ripComm");
+    if (rm) rm.onclick = function () {
+      const t = (document.getElementById("ripMsg") || {}).value || "", cm = document.getElementById("comm");
+      if (cm) { cm.value = t; cm.focus(); TD.toast("Messaggio messo nel commento: puoi aggiungere una nota e rimandare la correzione."); }
     };
     const cc = document.getElementById("cCorr");
     cc.onclick = async function () { const t = await TD.scambio.comprimi(await pacchetto()); TD.scambio.copia(t).then(function (ok) { TD.toast(ok ? "Codice copiato: l'allievo lo incolla in «Ricevi dal tutor»." : "Non riesco a copiare."); }); };

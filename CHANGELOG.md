@@ -1,5 +1,11 @@
 # Versioni
 
+## 1.21.0 · 15 dicembre 2026
+
+- **Ripasso mirato dopo il quiz, per partecipante**: nella correzione di un quiz ricevuto dall'app Allievo (**Scambio con gli allievi**), sotto le risposte compare **Ripasso mirato per …**. Dalle sole risposte sbagliate propone le **lezioni collegate** e le **guide illustrate** di quelle lezioni (della 25), con i link per aprirle, e prepara un **messaggio pronto per l'allievo** con punteggio, saluto, lezioni e guide con i link all'app Allievo. Il tutor può **copiarlo** oppure **metterlo nel commento** della correzione. I collegamenti domanda→lezione sono solo quelli espliciti (tabella dedicata nel nuovo modulo `ripasso.js`, oppure campo `lezioni`/`lezione` sulla domanda): niente collegamenti inventati per livello o percorso.
+- **Casi limite**: se tutte le risposte sono giuste, il ripasso dice che non serve e non prepara messaggi; se nessuna domanda sbagliata ha un collegamento, lo dice chiaramente, elenca le domande da rivedere e non propone lezioni, guide o messaggi inventati; un partecipante fuori elenco usa il nome del cliente senza rompere il ripasso; lezioni e guide non si ripetono.
+- Test su collegamenti espliciti (tutte le chiavi esistono nelle domande e portano a lezioni esistenti), risposte sbagliate con e senza collegamento, risposte tutte giuste, partecipante fuori elenco, consegna senza esito e controlli del sorgente; prova nel browser della correzione con lezioni, guide, messaggio e «Metti nel commento». Cache aggiornata alla 1.21.0.
+
 ## 1.20.0 · 15 dicembre 2026
 
 - **«Chiedi aiuto» dall'app Allievo, agganciato al passo**: nella lezione, accanto a ogni passo, c'è il pulsante **«Chiedi aiuto»** (solo nell'app Allievo). Si apre una finestra con la lezione e il passo già indicati, un campo facoltativo per dire cosa non capisce e **«Copia il messaggio»**. La richiesta porta con sé nome e cliente, lezione, numero e testo del passo e messaggio; viaggia **cifrata nella casella condivisa del cliente**, come messaggio conservato, così il tutor la riceve anche se apre dopo.

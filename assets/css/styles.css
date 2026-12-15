@@ -570,6 +570,11 @@ html[data-theme="dark"] .pin { color: var(--text); }
 .consegna { display: grid; grid-template-columns: auto 1fr auto; gap: .5rem .9rem; align-items: center; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: 10px; }
 .consegna .actions { grid-column: 1 / -1; margin: 0; }
 .corr-score { display: grid; grid-template-columns: 180px 1fr; gap: 1.2rem; align-items: start; margin: 1rem 0; }
+.ripasso { margin: 1.2rem 0; padding-top: 1rem; border-top: 1px solid var(--line); }
+.ripasso h3 { margin: .9rem 0 .4rem; }
+.ripasso-lista { list-style: none; padding: 0; margin: 0 0 .8rem; display: grid; gap: .4rem; }
+.ripasso-lista li a { display: inline-flex; align-items: center; gap: .5rem; font-weight: 600; }
+.ripasso-lista li svg { width: 1.1rem; height: 1.1rem; flex: none; }
 .allegati { display: flex; flex-wrap: wrap; gap: .8rem; margin: 1rem 0; }
 .allegati figure { margin: 0; width: 260px; max-width: 100%; }
 .allegati img { border-radius: 10px; border: 1px solid var(--line); }

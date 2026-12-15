@@ -19,7 +19,7 @@ const html = leggi("index.html"), sw = leggi("sw.js");
 const VER = JSON.parse(leggi("package.json")).version;
 const SOLO_ALLIEVO = ["app-allievo.js"];
 const SOLO_VERIFICA = ["verifica.js"];
-const SOLO_TUTOR = ["views-clienti.js", "views-documenti.js", "views-altro.js", "views-allievi.js", "views-lavoro.js", "views-percorsi.js", "views-editor.js", "fattura.js", "sync.js", "schermo.js"];
+const SOLO_TUTOR = ["views-clienti.js", "views-documenti.js", "views-altro.js", "views-allievi.js", "views-lavoro.js", "views-percorsi.js", "views-editor.js", "fattura.js", "sync.js", "schermo.js", "ripasso.js"];
 js.forEach((f) => {
   if (SOLO_ALLIEVO.includes(f) || SOLO_VERIFICA.includes(f)) return;
   ok(html.includes('src="assets/js/' + f + '?v=' + VER + '"'), "index.html non carica " + f + " con ?v=" + VER);
@@ -71,7 +71,7 @@ const ctx = {
 };
 ctx.window = ctx; ctx.self = ctx; ctx.Blob = Blob;
 vm.createContext(ctx);
-["data-lezioni.js", "data-quiz.js", "data-documenti.js", "data-segni.js", "core.js", "pdf.js", "scambio.js", "backup-auto.js", "views-lezioni.js", "views-quiz.js", "views-palestra.js", "views-clienti.js", "views-documenti.js", "views-altro.js", "views-allievi.js", "views-lavoro.js", "remoto.js", "qr.js", "relay.js", "fattura.js", "guide.js", "views-percorsi.js", "views-editor.js", "aula.js", "segni.js", "accessibilita.js", "sync.js", "casella.js", "aiuto.js", "assistente.js", "marchio.js"]
+["data-lezioni.js", "data-quiz.js", "data-documenti.js", "data-segni.js", "core.js", "pdf.js", "scambio.js", "backup-auto.js", "views-lezioni.js", "views-quiz.js", "views-palestra.js", "views-clienti.js", "views-documenti.js", "views-altro.js", "views-allievi.js", "views-lavoro.js", "remoto.js", "qr.js", "relay.js", "fattura.js", "guide.js", "ripasso.js", "views-percorsi.js", "views-editor.js", "aula.js", "segni.js", "accessibilita.js", "sync.js", "casella.js", "aiuto.js", "assistente.js", "marchio.js"]
   .forEach((f) => vm.runInContext(leggi("assets/js/" + f), ctx, { filename: f }));
 const TD = ctx.TD;
 
@@ -1273,6 +1273,56 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     ok(casSrc.includes('"aiuto"') && initSrc.includes("TD.aiuto.riprova"), "aiuto: casella cifrata e ripresa automatica all'avvio");
     const htmlAll = leggi("allievo/index.html"), swAll = leggi("allievo/sw.js");
     ok(htmlAll.includes("aiuto.js?v=" + VER) && swAll.includes("../assets/js/aiuto.js?v=" + VER), "aiuto: l'app Allievo carica e mette in cache il modulo");
+  }
+
+  /* 51. ripasso mirato dopo il quiz, per partecipante */
+  {
+    const R = TD.ripasso;
+    ok(!!R && typeof R.perPartecipante === "function" && typeof R.lezioniDomanda === "function" && typeof R.nomePartecipante === "function", "ripasso: modulo presente nel programma");
+    const chiavi = new Set();
+    TD.DOMANDE.forEach((x) => { chiavi.add("mc:" + x[2]); chiavi.add("vf:" + x[2]); });
+    TD.COMPLETA.forEach((x) => chiavi.add("completa:" + x[2]));
+    TD.SEQUENZE.forEach((x) => chiavi.add("seq:" + x[2]));
+    const coll = Object.keys(R.collegamenti);
+    ok(coll.length >= 20, "ripasso: servono collegamenti espliciti domanda-lezione, trovati " + coll.length);
+    ok(coll.every((k) => chiavi.has(k)), "ripasso: ogni collegamento parte da una domanda che esiste davvero");
+    ok(coll.every((k) => R.collegamenti[k].length && R.collegamenti[k].every((id) => !!TD.lezione(id))), "ripasso: ogni collegamento porta a lezioni esistenti");
+    const lSpegni = R.lezioniDomanda({ key: "seq:Spegnere il computer" });
+    ok(lSpegni.length === 1 && lSpegni[0].id === "pc-0-1", "ripasso: la domanda «Spegnere il computer» porta alla sua lezione");
+    ok(R.lezioniDomanda({ key: "vf:Che cos'è una cartella?" }).some((l) => l.id === "pc-1-1"), "ripasso: il vero/falso usa lo stesso collegamento della domanda di origine");
+    ok(R.lezioniDomanda({ key: "mc:Domanda senza collegamento", testo: "Domanda senza collegamento" }).length === 0, "ripasso: una domanda senza collegamento non ne inventa uno");
+    ok(R.lezioniDomanda({ lezioni: ["tv-0-1", "non-esiste", "tv-0-1"] }).map((l) => l.id).join(",") === "tv-0-1", "ripasso: collegamento esplicito sulla domanda, solo a lezioni esistenti e senza doppioni");
+    const cliente = { id: "cR", nome: "Mario", cognome: "Rossi", partecipanti: [{ id: "p1", nome: "Anna Bianchi" }] };
+    const q0 = { tipo: "mc", key: "mc:Che cos'è una cartella?", testo: "Che cos'è una cartella?", opzioni: [{ t: "Un contenitore di file", ok: true }, { t: "Un virus", ok: false }] };
+    const q1 = { tipo: "seq", key: "seq:Spegnere il computer", testo: "Spegnere il computer", giusto: ["Salvare il lavoro", "Scegliere Arresta"], mescolato: ["Scegliere Arresta", "Salvare il lavoro"] };
+    const q2 = { tipo: "mc", key: "mc:Che cos'è una cartella?", testo: "Che cos'è una cartella? (di nuovo)", opzioni: [{ t: "Un contenitore di file", ok: true }, { t: "Un virus", ok: false }] };
+    const q3 = { tipo: "mc", key: "mc:Domanda senza collegamento", testo: "Domanda senza collegamento", opzioni: [{ t: "Giusta", ok: true }, { t: "Sbagliata", ok: false }] };
+    const q4 = { tipo: "mc", key: "mc:Da dove è più sicuro installare un programma?", testo: "Da dove è più sicuro installare un programma?", opzioni: [{ t: "Dallo store ufficiale o dal sito del produttore", ok: true }, { t: "Da un sito qualsiasi", ok: false }] };
+    const quiz = [q0, q1, q2, q3, q4];
+    const esito = TD.scambio.correggi(quiz, { 0: "Un virus", 1: ["Scegliere Arresta", "Salvare il lavoro"], 2: "Un virus", 3: "Sbagliata", 4: "Dallo store ufficiale o dal sito del produttore" });
+    ok(esito.giuste === 1 && esito.dettagli.filter((d) => !d.ok).length === 4, "ripasso: la correzione segna 4 errori su 5");
+    const k = { id: "csR", partecipante: "p1", quiz: quiz, esito: esito };
+    const r = R.perPartecipante(cliente, k);
+    ok(r.nome === "Anna Bianchi" && r.errori === 4 && !r.tuttoGiusto, "ripasso: usa il nome del partecipante e conta le risposte sbagliate");
+    ok(r.lezioni.map((l) => l.id).join(",") === "pc-1-1,pc-0-1", "ripasso: propone solo le lezioni delle risposte sbagliate, senza duplicati (" + r.lezioni.map((l) => l.id).join(",") + ")");
+    ok(r.guide.some((g) => g.id === "g-cartella-windows") && r.guide.some((g) => g.id === "g-spegnere-windows") && r.guide.every((g) => TD.guidePer(TD.lezione("pc-1-1")).includes(g) || TD.guidePer(TD.lezione("pc-0-1")).includes(g)), "ripasso: propone le guide collegate alle lezioni");
+    ok(r.senzaCollegamento.length === 1 && r.senzaCollegamento[0] === "Domanda senza collegamento", "ripasso: segnala a parte le domande sbagliate senza collegamento");
+    ok(r.messaggio.indexOf("Ciao Anna,") === 0 && r.messaggio.indexOf("1 su 5") >= 0 && r.messaggio.indexOf("#/lezione/pc-1-1") >= 0 && r.messaggio.indexOf("#/lezione/pc-0-1") >= 0 && r.messaggio.indexOf("#/guida/g-cartella-windows") >= 0 && r.messaggio.indexOf("#/guida/g-spegnere-windows") >= 0, "ripasso: il messaggio pronto ha saluto, punteggio, lezioni e guide con i link");
+    ok(r.messaggio.indexOf("Domanda senza collegamento") < 0, "ripasso: il messaggio non inventa una lezione per la domanda senza collegamento");
+    const tuttoGiusto = TD.scambio.correggi([q0, q1, q4], { 0: "Un contenitore di file", 1: ["Salvare il lavoro", "Scegliere Arresta"], 2: "Dallo store ufficiale o dal sito del produttore" });
+    const rOk = R.perPartecipante(cliente, { id: "csOk", partecipante: "p1", quiz: [q0, q1, q4], esito: tuttoGiusto });
+    ok(rOk.tuttoGiusto && rOk.errori === 0 && rOk.lezioni.length === 0 && rOk.guide.length === 0 && rOk.messaggio === "", "ripasso: con tutte le risposte giuste non propone lezioni e non prepara messaggi");
+    const senza = TD.scambio.correggi([q3], { 0: "Sbagliata" });
+    const rSenza = R.perPartecipante(cliente, { id: "csSenza", partecipante: "p1", quiz: [q3], esito: senza });
+    ok(!rSenza.tuttoGiusto && rSenza.errori === 1 && rSenza.lezioni.length === 0 && rSenza.guide.length === 0 && rSenza.messaggio === "" && rSenza.senzaCollegamento.length === 1, "ripasso: un quiz senza collegamenti non propone lezioni, guide o messaggi inventati");
+    const fuori = R.perPartecipante(cliente, { id: "csFuori", partecipante: "p-non-in-elenco", quiz: [q0], esito: TD.scambio.correggi([q0], { 0: "Un virus" }) });
+    ok(fuori.nome === "Mario Rossi" && fuori.messaggio.indexOf("Ciao Mario,") === 0 && fuori.lezioni[0].id === "pc-1-1", "ripasso: un partecipante fuori elenco usa il nome del cliente e non rompe il ripasso");
+    const senzaNome = R.perPartecipante(cliente, { id: "csMuto" });
+    ok(senzaNome.tuttoGiusto && senzaNome.errori === 0 && senzaNome.lezioni.length === 0 && senzaNome.messaggio === "" && senzaNome.nome === "Mario Rossi", "ripasso: consegna senza esito o partecipante non manda in errore");
+    const allieviSrc = leggi("assets/js/views-allievi.js");
+    ok(allieviSrc.includes("Ripasso mirato") && allieviSrc.includes("TD.ripasso.perPartecipante") && allieviSrc.includes('id="ripMsg"') && allieviSrc.includes('id="ripCop"') && allieviSrc.includes('id="ripComm"'), "ripasso: la correzione mostra il ripasso mirato con messaggio, copia e commento");
+    ok(allieviSrc.includes("non suggerisco ripassi inventati") && allieviSrc.includes("non serve un ripasso mirato"), "ripasso: la correzione spiega i casi senza collegamenti e senza errori");
+    ok(html.includes("ripasso.js?v=" + VER) && sw.includes("assets/js/ripasso.js?v=" + VER) && !leggi("allievo/index.html").includes("ripasso.js"), "ripasso: il modulo è caricato e in cache solo nell'app tutor");
   }
 
   /* 19. sincronizzazione: unione di due archivi (13) */
