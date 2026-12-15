@@ -1,5 +1,11 @@
 # Versioni
 
+## 1.17.1 · 15 dicembre 2026
+
+- **Kit senza partecipante scelto**: per un ente o gruppo, il kit creato senza scegliere la persona non porta più all'app Allievo gli attestati di tutti i partecipanti. L'elenco resta vuoto, così i codici degli altri non vengono esposti; per una persona singola arrivano solo i suoi attestati.
+- **Verifica dei PDF di fine corso**: il controllo automatico apre i PDF del documento per l'ente e dei dossier e verifica che ogni pagina non sia vuota, che l'indice del PDF sia valido e che testi e tabelle non si sovrappongano né escano dai margini. Provato con 5 partecipanti, nomi lunghi e 16 incontri su più pagine.
+- Cache aggiornata alla 1.17.1.
+
 ## 1.17.0 · 11 dicembre 2026
 
 - **Archivio locale cifrato con blocco automatico**: in **Impostazioni › Archivio protetto** si sceglie una password e l'archivio clienti viene riscritto in una **busta cifrata** con PBKDF2-SHA-256 (310.000 giri) e AES-GCM-256; la copia in chiaro viene tolta dal browser e la password non viene mai salvata. Dopo **5 minuti** senza attività (1, 5, 10, 15, 30, 60 a scelta) l'archivio si blocca: i dati escono dalla memoria e la busta resta sul disco. Alla riapertura o al ritorno sulla pagina compare **«Archivio protetto»** con la password; nessuna schermata viene disegnata prima dello sblocco. **«Blocca ora»** chiude subito; **«Togli la password»** riporta l'archivio in chiaro solo con la password giusta. Backup cifrato, importazione, sincronizzazione e salvataggi continuano a funzionare con l'archivio aperto e si fermano quando è bloccato; **l'app Allievo non chiede mai la password del tutor** e continua a usare il proprio archivio separato. Test su attivazione senza copia in chiaro, busta valida, salvataggio cifrato, password giusta e sbagliata, blocco che svuota la memoria senza cancellare la busta, backup cifrato creato e riletto, unione della sincronizzazione, rimozione della password e app Allievo in un contesto separato; prova nel browser con attivazione, ricarica bloccata, password errata, sblocco, blocco automatico dopo 1 minuto, backup cifrato e sincronizzazione che sopravvive al blocco.

@@ -687,7 +687,14 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     const listaY = TD.attestatiPerAllievo(cC, "y");
     ok(listaX.length === 1 && listaY.length === 0, "app Allievo: ogni persona riceve solo i propri attestati");
     ok(listaX[0].codice === aVecchio.codice && listaX[0].revocato.nuovo === "TD-2026-0301-1" && listaX[0].intestatario === undefined, "app Allievo: codice, stato annullato e nuovo codice, senza nomi");
-    ok(TD.attestatiPerAllievo(cC, "").length === 1, "app Allievo: il kit di tutto il gruppo porta gli attestati del cliente");
+    ok(TD.attestatiPerAllievo(cC, "").length === 0, "app Allievo: il kit del gruppo senza partecipante scelto non porta attestati altrui");
+    const cSolo = { id: "solo-uno", tipo: "cliente", nome: "Mario", cognome: "Solo", partecipanti: [] };
+    const primaSolo = TD.db.attestati.slice();
+    TD.db.attestati.push({ codice: "TD-2026-0310-0", cliente: cSolo.id, intestatario: "Mario Solo", data: "2026-03-01" },
+      { codice: "TD-2026-0311-1", cliente: cSolo.id, intestatario: "Altra Persona", data: "2026-03-01" });
+    const listaSolo = TD.attestatiPerAllievo(cSolo, "");
+    ok(listaSolo.length === 1 && listaSolo[0].codice === "TD-2026-0310-0", "app Allievo: per la persona singola il kit senza partecipante porta solo il suo attestato");
+    TD.db.attestati = primaSolo;
     const dopoRevoca = S.unisciAttestati([Object.assign({}, aVecchio, { revocato: { data: "2026-03-05", motivo: "Refuso", nuovo: "" } })], listaX);
     ok(dopoRevoca.length === 1 && dopoRevoca[0].revocato.nuovo === "", "app Allievo: un nuovo kit aggiorna lo stato dello stesso codice");
     ok(S.unisciAttestati([], listaX).length === 1, "app Allievo: senza attestati nel kit resta l'elenco già salvato (offline)");
@@ -705,6 +712,202 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     const appA = leggi("assets/js/app-allievo.js");
     ok(appA.includes("unisciAttestati") && appA.includes('TD.rotta("/attestati"') && appA.includes('TD.rotta("/attestato/:codice"') && appA.includes("TD.qr.svg") && appA.includes("annullato"), "app Allievo: elenco, dettaglio con QR e stato annullato");
     ok(appA.includes("I miei attestati") && appA.includes("#/attestati") && appA.includes("attestati.length"), "app Allievo: gli attestati sono in home e nel profilo");
+  }
+
+  /* 28. PDF di fine corso: pagine piene, testi e tabelle senza sovrapposizioni */
+  {
+    function misuraTesto(font, testo) {
+      const size = Number((String(font).match(/(\d+(?:\.\d+)?)px/) || [])[1] || 30);
+      const grassetto = /\b(600|700|800|900)\b/.test(String(font));
+      let w = 0;
+      for (const ch of String(testo)) {
+        let f = 0.55;
+        if (ch === " ") f = 0.31;
+        else if (/[A-ZÀÁÈÉÌÍÒÓÙÚ]/.test(ch)) f = 0.69;
+        else if (/[0-9]/.test(ch)) f = 0.62;
+        else if (/[.,:;'!|ilI]/.test(ch)) f = 0.3;
+        if (grassetto) f += 0.025;
+        w += f * size;
+      }
+      return { w: w, asc: size * 0.8, desc: size * 0.22, size: size };
+    }
+    function contestoFinto(cv) {
+      const st = { font: "400 30px sans-serif", fillStyle: "#000000", strokeStyle: "#000000", lineWidth: 1, textAlign: "left", textBaseline: "alphabetic" };
+      const ops = [];
+      let punti = [];
+      const x = {
+        get font() { return st.font; }, set font(v) { st.font = String(v); },
+        get fillStyle() { return st.fillStyle; }, set fillStyle(v) { st.fillStyle = String(v); },
+        get strokeStyle() { return st.strokeStyle; }, set strokeStyle(v) { st.strokeStyle = String(v); },
+        get lineWidth() { return st.lineWidth; }, set lineWidth(v) { st.lineWidth = Number(v); },
+        get textAlign() { return st.textAlign; }, set textAlign(v) { st.textAlign = String(v); },
+        get textBaseline() { return st.textBaseline; }, set textBaseline(v) { st.textBaseline = String(v); },
+        save() {}, restore() {},
+        fillRect(px, py, pw, ph) {
+          if (pw >= cv.width && ph >= cv.height && st.fillStyle.toLowerCase() === "#ffffff") return;
+          ops.push({ tipo: "rect", x: px, y: py, w: pw, h: ph, colore: st.fillStyle, pieno: true });
+        },
+        strokeRect(px, py, pw, ph) { ops.push({ tipo: "rect", x: px, y: py, w: pw, h: ph, colore: st.strokeStyle, pieno: false }); },
+        fillText(testo, px, py) {
+          const dim = misuraTesto(st.font, testo);
+          let sx = px;
+          if (st.textAlign === "center") sx = px - dim.w / 2;
+          else if (st.textAlign === "right") sx = px - dim.w;
+          ops.push({ tipo: "testo", testo: String(testo), x: sx, y: py - dim.asc, w: dim.w, h: dim.asc + dim.desc, base: py, size: dim.size });
+        },
+        measureText(testo) { return { width: misuraTesto(st.font, testo).w }; },
+        beginPath() { punti = []; },
+        moveTo(px, py) { punti.push([px, py]); },
+        lineTo(px, py) { punti.push([px, py]); },
+        closePath() {},
+        stroke() {
+          for (let i = 1; i < punti.length; i++) ops.push({ tipo: "linea", x1: punti[i - 1][0], y1: punti[i - 1][1], x2: punti[i][0], y2: punti[i][1], colore: st.strokeStyle });
+          punti = [];
+        },
+        drawImage() {}, fill() {}, clearRect() {}
+      };
+      return { x: x, ops: ops };
+    }
+    function canvasFinto() {
+      const c = { width: 0, height: 0, _x: null, _ops: null };
+      c.getContext = function () { if (!c._x) { const r = contestoFinto(c); c._x = r.x; c._ops = r.ops; } return c._x; };
+      c.toDataURL = function (tipo, q) {
+        const quanti = c._ops || [];
+        let peso = 0;
+        quanti.forEach(function (o) { peso += o.tipo === "testo" ? o.testo.length * 260 : (o.tipo === "rect" ? Math.min(40000, o.w * o.h / 4) : 80); });
+        const len = Math.max(1200, Math.min(300000, Math.round(peso * 0.25) + (q && q < 1 ? 3000 : 6000)));
+        const b = Buffer.alloc(len, 32);
+        b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; b[3] = 0xe0;
+        b[4] = 0x00; b[5] = 0x10; b.write("JFIF", 6, "ascii"); b[len - 2] = 0xff; b[len - 1] = 0xd9;
+        return "data:image/jpeg;base64," + b.toString("base64");
+      };
+      return c;
+    }
+    function disegnaDocumento(fn) {
+      const vero = ctx.document.createElement;
+      ctx.document.createElement = function (tag) { return tag === "canvas" ? canvasFinto() : vero.call(ctx.document, tag); };
+      try { return fn(); } finally { ctx.document.createElement = vero; }
+    }
+    function controllaPagine(nome, canvases) {
+      canvases.forEach(function (cv, i) {
+        const ops = cv._ops || [], W = cv.width, H = cv.height, etichetta = nome + " pagina " + (i + 1);
+        const testi = ops.filter(function (o) { return o.tipo === "testo"; });
+        const corpo = testi.filter(function (t) { return t.base > (i === 0 ? 350 : 110) && t.base < H - 120; });
+        const areaCorpo = corpo.reduce(function (s, t) { return s + t.w * t.h; }, 0);
+        ok(corpo.length >= 2 && areaCorpo > 2500, etichetta + ": pagina non vuota (" + corpo.length + " testi, area " + Math.round(areaCorpo) + ")");
+        const fuoriMargine = [], accavallati = [];
+        testi.forEach(function (t) {
+          if (t.x < 129 || t.x + t.w > W - 129 || t.y < 15 || t.y + t.h > H - 15) fuoriMargine.push(t.testo.slice(0, 24));
+        });
+        for (let a = 0; a < testi.length; a++) for (let b = a + 1; b < testi.length; b++) {
+          const t1 = testi[a], t2 = testi[b];
+          const ox = Math.min(t1.x + t1.w, t2.x + t2.w) - Math.max(t1.x, t2.x);
+          const oy = Math.min(t1.y + t1.h, t2.y + t2.h) - Math.max(t1.y, t2.y);
+          if (ox > 1.5 && oy > 1.5) accavallati.push(t1.testo.slice(0, 18) + " / " + t2.testo.slice(0, 18));
+        }
+        const linee = ops.filter(function (o) { return o.tipo === "linea"; });
+        const attraversati = [];
+        linee.forEach(function (l) {
+          const oriz = Math.abs(l.y1 - l.y2) < 0.5;
+          testi.forEach(function (t) {
+            if (oriz) {
+              const y = l.y1;
+              if (y > t.y + 1.5 && y < t.y + t.h - 1.5 && Math.min(l.x1, l.x2) < t.x + t.w - 1.5 && Math.max(l.x1, l.x2) > t.x + 1.5) attraversati.push(t.testo.slice(0, 20));
+            } else if (Math.abs(l.x1 - l.x2) < 0.5) {
+              const xx = l.x1;
+              if (xx > t.x + 1.5 && xx < t.x + t.w - 1.5 && Math.min(l.y1, l.y2) < t.y + t.h - 1.5 && Math.max(l.y1, l.y2) > t.y + 1.5) attraversati.push(t.testo.slice(0, 20));
+            }
+          });
+        });
+        const sfondi = ops.filter(function (o) { return o.tipo === "rect" && o.pieno && o.w < W && o.h < H; });
+        const fuoriTabelle = [];
+        sfondi.forEach(function (r) {
+          testi.forEach(function (t) {
+            const ox = Math.min(t.x + t.w, r.x + r.w) - Math.max(t.x, r.x);
+            const oy = Math.min(t.y + t.h, r.y + r.h) - Math.max(t.y, r.y);
+            if (ox > 1 && oy > 1) {
+              const dentro = t.x >= r.x - 1.5 && t.x + t.w <= r.x + r.w + 1.5 && t.y >= r.y - 1.5 && t.y + t.h <= r.y + r.h + 1.5;
+              if (!dentro && r.w * r.h < W * H * 0.2) fuoriTabelle.push(t.testo.slice(0, 20));
+            }
+          });
+        });
+        ok(fuoriMargine.length === 0, etichetta + ": testi dentro i margini" + (fuoriMargine.length ? " (" + fuoriMargine.join(", ") + ")" : ""));
+        ok(accavallati.length === 0, etichetta + ": nessun testo sopra un altro" + (accavallati.length ? " (" + accavallati.slice(0, 3).join("; ") + ")" : ""));
+        ok(attraversati.length === 0, etichetta + ": nessun testo attraversa righe o tabelle" + (attraversati.length ? " (" + attraversati.slice(0, 3).join("; ") + ")" : ""));
+        ok(fuoriTabelle.length === 0, etichetta + ": il testo resta dentro le righe della tabella" + (fuoriTabelle.length ? " (" + fuoriTabelle.slice(0, 3).join("; ") + ")" : ""));
+      });
+    }
+    async function controllaPdf(nome, blob, canvases) {
+      const buf = Buffer.from(await blob.arrayBuffer());
+      const s = buf.toString("latin1");
+      const n = canvases.length;
+      ok(s.startsWith("%PDF-1.4") && /%%EOF\s*$/.test(s), nome + ": il PDF si apre e si chiude come PDF 1.4");
+      ok(new RegExp("/Count " + n + "\\b").test(s) && (s.match(/\/Type \/Page /g) || []).length === n, nome + ": il PDF contiene " + n + " pagine");
+      const sx = s.match(/startxref\s+(\d+)\s+%%EOF/);
+      let xrefOk = false;
+      if (sx) {
+        const off = Number(sx[1]);
+        xrefOk = s.slice(off, off + 4) === "xref";
+        const blocco = s.slice(off).split("trailer")[0].trim().split("\n");
+        const tot = Number((blocco[1] || "").split(" ")[1]);
+        if (xrefOk && tot === 4 + n * 3) {
+          for (let i = 1; i < tot; i++) {
+            const o = Number((blocco[2 + i] || "").slice(0, 10));
+            if (!s.startsWith(i + " 0 obj", o)) xrefOk = false;
+          }
+        } else xrefOk = false;
+      }
+      ok(xrefOk, nome + ": l'indice del PDF punta a ogni oggetto");
+      let imgOk = true, paginePiene = true, pgOk = 0;
+      for (let i = 0; i < n; i++) {
+        const p = 4 + i * 3;
+        const cont = s.slice(s.indexOf(p + 1 + " 0 obj"), s.indexOf(p + 2 + " 0 obj"));
+        if (cont.indexOf("/Im" + i + " Do") < 0) imgOk = false;
+        const inizio = s.indexOf(p + 2 + " 0 obj");
+        const m = s.slice(inizio).match(/^\d+ 0 obj\n<< \/Type \/XObject \/Subtype \/Image \/Width (\d+) \/Height (\d+) \/ColorSpace \/DeviceRGB \/BitsPerComponent 8 \/Filter \/DCTDecode \/Length (\d+) >>\nstream\n/);
+        if (!m) { imgOk = false; continue; }
+        const len = Number(m[3]), da = inizio + m[0].length, jpg = buf.subarray(da, da + len);
+        const jpgOk = jpg[0] === 0xff && jpg[1] === 0xd8 && jpg[len - 2] === 0xff && jpg[len - 1] === 0xd9 && len > 3000;
+        if (!jpgOk || Number(m[1]) !== canvases[i].width || Number(m[2]) !== canvases[i].height) imgOk = false; else pgOk++;
+        if (len <= 3000) paginePiene = false;
+        if (s.slice(da + len, da + len + 10) !== "\nendstream") imgOk = false;
+      }
+      ok(imgOk && pgOk === n, nome + ": ogni pagina ha la sua immagine completa e piena");
+      ok(paginePiene, nome + ": nessuna pagina del PDF è vuota");
+    }
+    const profPrima = TD.db.profilo, attPrima = TD.db.attestati;
+    TD.db.profilo = { nome: "Danilo D'Auria", qualifica: "Formatore digitale", email: "danilo@example.org", telefono: "333 1234567", piva: "IT01234567890" };
+    TD.db.attestati = [{ codice: "TD-2026-0900-3", cliente: "corso-pdf", partecipante: "p0", intestatario: "Alessandra Maria Francesca Di Sant'Agostino", data: "2026-04-10", livello: "Base", ore: 12, titolo: "Corso" }];
+    const nomiLunghi = ["Alessandra Maria Francesca Di Sant'Agostino", "Giovanni Battista Della Porta", "Maria Grazia De Luca", "Francesco Saverio Esposito", "Anna Chiara Lombardi"];
+    const persone = nomiLunghi.map(function (nome, i) { return { id: "p" + i, nome: nome }; });
+    const registro = [];
+    for (let i = 0; i < 16; i++) {
+      const l1 = TD.LEZIONI[(i * 2) % TD.LEZIONI.length], l2 = TD.LEZIONI[(i * 2 + 1) % TD.LEZIONI.length];
+      registro.push({ data: "2026-" + String(1 + Math.floor(i / 4)).padStart(2, "0") + "-" + String(5 + (i % 4) * 7).padStart(2, "0"), stato: "svolta", durata: i % 3 === 0 ? 120 : 60, presenti: persone.filter(function (_, k) { return k !== i % 5; }).map(function (p) { return p.id; }), argomenti: [l1.id, l2.id] });
+    }
+    const corso = {
+      id: "corso-pdf", tipo: "ente", ragione: "Associazione Culturale Il Girasole di Monteriggioni", referente: "Dott.ssa Elisabetta Maria Francesca Conti",
+      partecipanti: persone, registro: registro, completate: TD.LEZIONI.slice(0, 12).map(function (l) { return l.id; }),
+      quiz: persone.map(function (p, i) { return { partecipante: p.id, data: "2026-04-01", perc: 70 + i * 5 }; }), liberatoria: { firmata: true }
+    };
+    const ente = disegnaDocumento(function () { return TD.documentoEnte(corso, TD.relazioneCorso(corso), null); });
+    ok(ente.length >= 3, "PDF ente: con 5 partecipanti e 16 incontri servono più pagine (" + ente.length + ")");
+    controllaPagine("PDF ente", ente);
+    await controllaPdf("PDF ente", TD.pdfDaCanvas(ente, { titolo: "Chiusura del corso" }), ente);
+    const dossier = disegnaDocumento(function () { return TD.documentoDossier(corso, TD.dossierPartecipante(corso, persone[0]), null); });
+    controllaPagine("PDF dossier", dossier);
+    await controllaPdf("PDF dossier", TD.pdfDaCanvas(dossier, { titolo: "Dossier" }), dossier);
+    const tutti = [];
+    persone.forEach(function (p) {
+      const pagineDos = disegnaDocumento(function () { return TD.documentoDossier(corso, TD.dossierPartecipante(corso, p), null); });
+      controllaPagine("PDF dossier " + p.nome.split(" ")[0], pagineDos);
+      tutti.push.apply(tutti, pagineDos);
+    });
+    ok(tutti.length >= persone.length, "PDF dossier del corso: una o più pagine per ogni partecipante (" + tutti.length + ")");
+    await controllaPdf("PDF dossier del corso", TD.pdfDaCanvas(tutti, { titolo: "Dossier del corso", leggero: true }), tutti);
+    TD.db.profilo = profPrima; TD.db.attestati = attPrima;
+    const docPdfSrc = leggi("assets/js/views-documenti.js");
+    ok(docPdfSrc.includes("TD.documentoEnte = documentoEnte") && docPdfSrc.includes("TD.documentoDossier = documentoDossier"), "chiusura corso: i generatori dei PDF sono esposti alle verifiche che aprono i PDF");
   }
 
   /* 27. archivio cifrato con blocco automatico (38) */

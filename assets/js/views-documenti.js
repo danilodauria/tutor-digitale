@@ -458,9 +458,13 @@
   TD.attestatiPerAllievo = function (c, partId) {
     c = c || {};
     const nome = partId ? (((c.partecipanti || []).find(function (x) { return x.id === partId; })) || {}).nome || "" : "";
+    /* kit di un gruppo senza partecipante scelto: nessun attestato, per non esporre i codici degli altri */
+    const gruppo = (c.partecipanti || []).length > 0 || c.tipo === "ente";
+    if (!partId && gruppo) return [];
+    const nomeCliente = !partId && TD.nomeCliente ? TD.nomeCliente(c) : "";
     return (TD.db.attestati || []).filter(function (a) {
       if (a.cliente !== c.id) return false;
-      if (!partId) return true;
+      if (!partId) return !a.partecipante && nomeCliente && chiaveNome(a.intestatario) === chiaveNome(nomeCliente);
       return a.partecipante === partId || (!a.partecipante && nome && chiaveNome(a.intestatario) === chiaveNome(nome));
     }).map(function (a) {
       return {
@@ -588,6 +592,10 @@
     d.firme([{ etichetta: "Firma del docente", immagine: firma, nome: TD.db.profilo.nome }]);
     return d.chiudi();
   }
+
+  /* esposti per le verifiche automatiche: aprono i PDF di fine corso e ne controllano le pagine */
+  TD.documentoEnte = documentoEnte;
+  TD.documentoDossier = documentoDossier;
 
   /* riepilogo da mostrare prima del rilascio: chi, quante ore, quale livello */
   TD.riepilogoAttestati = function (recs) {
