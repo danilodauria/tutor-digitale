@@ -21,7 +21,8 @@
     "electron-builder": "^26.18.0"
   },
   "overrides": {
-    "tar": "^8.1.7"
+    "tar": "^8.1.7",
+    "semver": "^7.8.6"
   },
   "build": {
     "appId": "it.danilodauria.tutordigitale",
