@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Tutor Digitale · ripasso mirato dopo il quiz (miglioria 51, estesa in 1.22.0)
+   Tutor Digitale · ripasso mirato dopo il quiz (miglioria 51, estesa in 1.22.1)
    Dalle risposte sbagliate propone le lezioni e le guide collegate e prepara
    un messaggio pronto per l'allievo. I collegamenti domanda → lezione sono
    solo quelli scritti qui sotto, oppure quelli indicati sulla domanda stessa:

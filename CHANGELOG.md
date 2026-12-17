@@ -1,7 +1,9 @@
 # Versioni
 
-## 1.22.0 · 17 dicembre 2026
+## 1.22.1 · 17 dicembre 2026
 
+- **Firme digitali fra due dispositivi**: corretto il collegamento della raccolta firme (il canale del tutor non viene più usato prima di essere pronto, la ricevuta della firma arriva davvero all'allievo e l'elenco del tutor si aggiorna senza errori) e l'app Allievo ripete la richiesta dell'elenco finché il tutor risponde; sparita l'opzione doppia del referente.
+- **Conferme di presenza nell'Agenda del tutor**: la pagina Agenda ascolta le caselle dei clienti e aggiorna subito l'agenda all'arrivo di una conferma o di una richiesta di rinvio, anche senza aprire prima Aiuti o la casella.
 - **Avvisi in home del tutor**: una scheda **Avvisi** raccoglie in un unico punto le richieste di aiuto da leggere, le correzioni pronte da rimandare, le conferme di presenza da mettere in agenda e il backup in ritardo o mai fatto, con il link alla pagina giusta. Nuovo modulo `avvisi.js`.
 - **Avviso «nuova versione pronta» con Aggiorna**: il service worker resta in attesa; in pagina compare il banner con **Aggiorna** e **Dopo**. Aggiorna chiede al worker in attesa di attivarsi e la pagina si ricarica una sola volta al cambio di controller. Funziona in tutor e nell'app Allievo.
 - **Foglio firme digitale nel registro presenze**: dal registro presenze il tutor apre una raccolta firme con QR e sessione cifrata usa e getta. L'allievo la apre nell'app (`#/firma?s=&k=&b=`), sceglie chi firma e firma col dito. Le firme entrano nell'incontro (`r.firme[pid]`, `r.firmaReferente`, `r.firmeLibere`) e il PDF delle presenze aggiunge le pagine **Firme digitali** con `d.firme([...])`. Nuovo modulo `firme.js`.
@@ -11,7 +13,7 @@
 - **Nuova edizione di un corso**: dalla scheda cliente **Nuova edizione** crea una scheda nuova con anagrafica, partecipanti con nuovi codici e percorso di misura, senza registro, quiz, compiti, consegne, casella e attestati. Nuovo modulo `corsi.js`.
 - **Conferma di presenza della prossima lezione dall'app Allievo**: il kit porta gli appuntamenti futuri e la home dell'app Allievo mostra la prossima lezione con «Confermo la presenza» e «Chiedo di rinviare»; la risposta viaggia cifrata nella casella (coda offline) e il tutor la applica dall'agenda o dalla casella, con le pill «Confermato» e «Chiede di rinviare». Nuovo modulo `conferme.js`.
 - **Lettura ad alta voce passo per passo**: nelle guide ogni passo ha `data-passo` e «Leggi questo passo»; «Leggi un passo alla volta» evidenzia il passo attivo (`.passo-attivo`), si ferma a fine passo e c'è «Ferma la lettura».
-- Test automatici aggiornati (avvisi, banner versione, firme, aiuto, ripasso esteso, presenze dal quiz, nuova edizione, conferme, lettura a passi); cache aggiornata alla 1.22.0 in entrambe le app.
+- Test automatici aggiornati (avvisi, banner versione, firme, aiuto, ripasso esteso, presenze dal quiz, nuova edizione, conferme, lettura a passi); cache aggiornata alla 1.22.1 in entrambe le app.
 
 ## 1.21.0 · 15 dicembre 2026
 

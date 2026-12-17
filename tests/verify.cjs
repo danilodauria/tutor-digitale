@@ -1417,7 +1417,7 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     for (const k of reg) ok(await S.impronta(k.chiave) === k.impronta, "chiavi: impronta di " + k.nome + " corretta");
     for (const k of TD.CHIAVI_AUTORE) { let buona = true; try { await crypto.subtle.importKey("raw", S.deb64u(k), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]); } catch (e) { buona = false; } ok(buona, "chiavi: chiave dell'autore valida (P-256)"); }
   }
-  /* 52. follow-up 1.22.0: avvisi home, versione pronta, firme, aiuto, ripasso, presenze, edizione, conferme, lettura a passi */
+  /* 52. follow-up 1.22.1: avvisi home, versione pronta, firme, aiuto, ripasso, presenze, edizione, conferme, lettura a passi */
   {
     /* 64. avvisi in home tutor */
     const fakeDb = { clienti: [
@@ -1468,7 +1468,11 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     ok(FR.tutorCard(cFr, [{ id: "rF", data: "2026-12-10", stato: "svolta" }]).includes('id="frApri"') && FR.tutorCard(cFr, []).includes("Nessun incontro svolto"), "firme: il registro presenze offre l'apertura della raccolta firme");
     const lavoro = leggi("assets/js/views-lavoro.js");
     ok(lavoro.includes("firmeCardWrap") && lavoro.includes("immaginiPerPdf") && lavoro.includes("d.firme(") && lavoro.includes("Firme digitali"), "firme: il PDF presenze inserisce le firme digitali con d.firme");
-    ok(leggi("assets/js/firme.js").includes('TD.rotta("/firma"') && html.includes("firme.js?v=" + VER) && htmlA.includes("firme.js?v=" + VER) && sw.includes("assets/js/firme.js?v=" + VER) && swA.includes("../assets/js/firme.js?v=" + VER), "firme: rotta /firma nell'app Allievo e modulo in cache in entrambe le app");
+    const firmeSrc = leggi("assets/js/firme.js");
+    ok(firmeSrc.includes('TD.rotta("/firma"') && html.includes("firme.js?v=" + VER) && htmlA.includes("firme.js?v=" + VER) && sw.includes("assets/js/firme.js?v=" + VER) && swA.includes("../assets/js/firme.js?v=" + VER), "firme: rotta /firma nell'app Allievo e modulo in cache in entrambe le app");
+    const apriSrc = firmeSrc.slice(firmeSrc.indexOf("async function apriSessione"), firmeSrc.indexOf("TD.firme = {"));
+    ok(apriSrc.length > 0 && !/if \(ricarica\)/.test(apriSrc) && apriSrc.includes("if (!stato.canale) return;") && apriSrc.includes('stato.canale.invia({ t: "firma", tipo: "ricevuta"') && !/(?:^|[^.A-Za-z_])canale\.invia/.test(apriSrc), "firme: il tutor usa il canale solo quando è pronto e aggiorna l'elenco senza errori prima della ricevuta");
+    ok(firmeSrc.includes("tentativi = setInterval") && firmeSrc.includes("mandaCiao") && firmeSrc.includes("clearInterval(tentativi)") && !firmeSrc.includes('Referente dell\\\'ente') && !firmeSrc.includes("const ref =") && (firmeSrc.match(/partecipanti\.push\(\{ id: "__referente__"/g) || []).length === 1, "firme: l'app Allievo ripete ciao finché arriva l'elenco e il referente compare una sola volta");
 
     /* 65. presa in carico e risposta alle richieste di aiuto */
     const aiutoSrc = leggi("assets/js/aiuto.js"), casSrc = leggi("assets/js/casella.js");
@@ -1584,6 +1588,7 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     function HTML_CONFERME_OK() {
       const initC = initSrc, aiutoC = aiutoSrc, casC = casSrc;
       return altroSrc.includes("confermeTutor") && altroSrc.includes("applicaConferma") && altroSrc.includes("Metti in agenda") &&
+        altroSrc.indexOf("Agenda ascolta le caselle") > altroSrc.indexOf('TD.rotta("/agenda"') && altroSrc.includes('stanza: cs.stanza + "-casella"') && altroSrc.includes("TD.conferme.applicaTutte(c)") &&
         allSrc.includes("#/correzione/") && allSrc.includes("cardHtml") &&
         casC.includes("applicaTutte") && aiutoC.includes("applicaTutte") && initC.includes("TD.conferme.riprova") &&
         html.includes("conferme.js?v=" + VER) && htmlA.includes("conferme.js?v=" + VER) && sw.includes("assets/js/conferme.js?v=" + VER) && swA.includes("../assets/js/conferme.js?v=" + VER);

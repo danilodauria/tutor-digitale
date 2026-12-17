@@ -183,6 +183,30 @@
       const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Danilo D'Auria//Tutor Digitale//IT", "CALSCALE:GREGORIAN"].concat(ev).concat(["END:VCALENDAR"]).join("\r\n");
       TD.scarica(new Blob([ics], { type: "text/calendar" }), "agenda-tutor-digitale.ics");
     };
+    /* l'Agenda ascolta le caselle dei clienti: la conferma di presenza inviata
+       dall'allievo compare qui anche senza aprire prima Aiuti o la casella */
+    if (TD.MODO !== "allievo" && TD.relay && TD.conferme && TD.casellaUnisci) {
+      const canali = [];
+      let vivo = true;
+      app._cleanup = function () { vivo = false; canali.forEach(function (ch) { try { ch.chiudi(); } catch (e) {} }); };
+      (TD.db.clienti || []).forEach(function (c) {
+        const cs = c.casella;
+        if (!cs || !cs.stanza || !cs.chiave) return;
+        TD.relay.collega({
+          stanza: cs.stanza + "-casella", chiave: cs.chiave, accettaVecchi: true,
+          suMessaggio: function (m) {
+            if (!vivo || !m || m.t !== "casella") return;
+            const prima = JSON.stringify(c.casellaVoci || []);
+            c.casellaVoci = TD.casellaUnisci(c.casellaVoci || [], m.voci || []);
+            TD.conferme.applicaTutte(c);
+            if (JSON.stringify(c.casellaVoci || []) === prima) return;
+            TD.salva();
+            if (vivo && location.hash.indexOf("#/agenda") === 0) TD.render();
+          },
+          suStato: function () {}
+        }).then(function (ch) { if (!vivo) { try { ch.chiudi(); } catch (e) {} } else canali.push(ch); }).catch(function () {});
+      });
+    }
   });
 
   /* --------------------------------------------------------------- impostazioni */

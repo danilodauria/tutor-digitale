@@ -145,23 +145,26 @@
     if (bChiudi) bChiudi.onclick = function () { chiudiSessione(); box.innerHTML = ""; TD.toast("Raccolta firme chiusa."); };
     if (navigator.onLine === false) return;
     function scriviStato(t) { const el = document.getElementById("frStato"); if (el && SESSIONE === stato) el.textContent = t; }
-    function aggiornaElenco() { const el = document.getElementById("frElenco"); if (!el) return; el.outerHTML = elencoFirmeTutor(c, r); if (ricarica) {} }
+    function aggiornaElenco() { const el = document.getElementById("frElenco"); if (!el) return; el.outerHTML = elencoFirmeTutor(c, r); }
     try {
       const canale = await TD.relay.collega({ stanza: s, chiave: k,
         suMessaggio: function (m) {
           if (!stato.vivo || !m || m.t !== "firma") return;
           if (m.tipo === "ciao") {
+            /* l'allievo ripete «ciao» finché non riceve l'elenco: se il canale
+               del tutor non è ancora pronto, al prossimo tentativo risponde */
+            if (!stato.canale) return;
             const parti = (c.partecipanti || []).map(function (p) { return { id: p.id, nome: p.nome, firmato: !!(r.firme && r.firme[p.id]) }; });
-            try { canale.invia({ t: "firma", tipo: "sessione", cliente: TD.nomeCliente(c), data: r.data, ora: r.ora || "", referente: c.tipo === "ente" ? (c.referente || "Referente") : "", partecipanti: parti }); } catch (e) {}
+            try { stato.canale.invia({ t: "firma", tipo: "sessione", cliente: TD.nomeCliente(c), data: r.data, ora: r.ora || "", referente: c.tipo === "ente" ? (c.referente || "Referente") : "", partecipanti: parti }); } catch (e) {}
             scriviStato("L'allievo è collegato: sceglie il nome e firma.");
           } else if (m.tipo === "firma") {
             const es = salvaFirma(c, r, { pid: m.pid, nome: m.nome }, m.dati, m.quando);
             if (es.ok) {
               TD.salva(); aggiornaElenco();
               scriviStato("Firma ricevuta da " + es.nome + ". Può firmare un altro partecipante.");
-              try { canale.invia({ t: "firma", tipo: "ricevuta", ok: true, nome: es.nome, tipoFirma: es.tipo }); } catch (e) {}
+              if (stato.canale) { try { stato.canale.invia({ t: "firma", tipo: "ricevuta", ok: true, nome: es.nome, tipoFirma: es.tipo }); } catch (e) {} }
             } else {
-              try { canale.invia({ t: "firma", tipo: "ricevuta", ok: false, motivo: es.motivo || "firma" }); } catch (e) {}
+              if (stato.canale) { try { stato.canale.invia({ t: "firma", tipo: "ricevuta", ok: false, motivo: es.motivo || "firma" }); } catch (e) {} }
             }
           }
         },
@@ -204,7 +207,7 @@
         '<p class="muted text-small">La firma è solo per il foglio presenze del tutor. Se non vuoi firmare digitalmente, puoi firmare a mano sul foglio stampato.</p></section></div>';
       const cv = document.getElementById("frCv"), stato = document.getElementById("frStato");
       const ctx = cv.getContext && cv.getContext("2d");
-      let firmato = false, disegnando = false, ultimo = null, canale = null, vivo = true, partecipanti = [], inviata = false;
+      let firmato = false, disegnando = false, ultimo = null, canale = null, vivo = true, partecipanti = [], inviata = false, tentativi = null;
       const invia = document.getElementById("frInvia"), scelta = document.getElementById("frScelta"), chi = document.getElementById("frChi");
       function aggiornaBottone() { invia.disabled = !(firmato && partecipanti.length && !inviata); }
       function punto(e) {
@@ -244,8 +247,8 @@
         });
         scelta.hidden = false;
         chi.innerHTML = voci.length
-          ? voci.map(function (x) { return '<option value="' + E(x.v) + '">' + E(x.t) + "</option>"; }).join("") + '<option value="__referente__">Referente dell\'ente</option><option value="__altro__">Altra persona (scrivi il nome)</option>'
-          : '<option value="__referente__">Referente dell\'ente</option><option value="__altro__">Scrivi il tuo nome</option>';
+          ? voci.map(function (x) { return '<option value="' + E(x.v) + '">' + E(x.t) + "</option>"; }).join("") + '<option value="__altro__">Altra persona (scrivi il nome)</option>'
+          : '<option value="__altro__">Scrivi il tuo nome</option>';
       }
       function nomeScelto() {
         const v = chi.value;
@@ -267,6 +270,7 @@
           if (m.tipo === "sessione") {
             partecipanti = (Array.isArray(m.partecipanti) ? m.partecipanti : []).filter(function (x) { return x && x.id && x.nome; });
             if (m.referente) partecipanti.push({ id: "__referente__", nome: m.referente });
+            if (tentativi) { clearInterval(tentativi); tentativi = null; }
             stato.textContent = "Lezione del " + TD.dataLunga(m.data) + (m.ora ? " alle " + m.ora : "") + (m.cliente ? " · " + m.cliente : "") + ". Firma nello spazio qui sotto.";
             riempiScelta(); aggiornaBottone();
           } else if (m.tipo === "ricevuta") {
@@ -290,14 +294,17 @@
           if (!vivo) return;
           if (st === "collegato") {
             if (!partecipanti.length && !inviata) stato.textContent = "Collegato: in attesa che il tutor apra la raccolta…";
-            if (canale) { try { canale.invia({ t: "firma", tipo: "ciao" }); } catch (e) {} }
+            mandaCiao();
           }
         }
       }).then(function (ch) {
         if (!vivo) { try { ch.chiudi(); } catch (e) {} return; }
         canale = ch;
-        try { canale.invia({ t: "firma", tipo: "ciao" }); } catch (e) {}
+        mandaCiao();
+        /* se il tutor non era ancora in ascolto, ripete finché arriva l'elenco */
+        tentativi = setInterval(function () { if (vivo && !partecipanti.length && !inviata) mandaCiao(); }, 2500);
       }).catch(function () { stato.textContent = "Non riesco a collegarmi al tutor: controlla Internet e riapri il link."; });
+      function mandaCiao() { if (canale) { try { canale.invia({ t: "firma", tipo: "ciao" }); } catch (e) {} } }
       invia.onclick = function () {
         if (!ctx || !firmato || !canale) return;
         let dati = "";
@@ -315,7 +322,7 @@
           stato.textContent = "Invio della firma al tutor…";
         } catch (e) { invia.disabled = false; stato.textContent = "Invio non riuscito: controlla Internet e riprova."; }
       };
-      app._cleanup = function () { vivo = false; try { if (canale) canale.chiudi(); } catch (e) {} };
+      app._cleanup = function () { vivo = false; if (tentativi) { clearInterval(tentativi); tentativi = null; } try { if (canale) canale.chiudi(); } catch (e) {} };
     });
   }
 })();
