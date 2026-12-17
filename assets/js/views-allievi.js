@@ -77,6 +77,10 @@
       tutor: datiTutor(), segreto: a.segreto,
       attestati: TD.attestatiPerAllievo ? TD.attestatiPerAllievo(c, k.partecipante || "") : [],
       consegna: { id: k.id, data: k.data, scadenza: k.scadenza, messaggio: k.messaggio, compiti: k.compiti, quiz: TD.scambio.senzaSoluzioni(k.quiz) },
+      appuntamenti: (c.registro || []).filter(function (r) { return r.stato === "pianificata" && r.data >= TD.oggi(); })
+        .sort(function (a, b) { return (a.data + (a.ora || "")).localeCompare(b.data + (b.ora || "")); }).slice(0, 12)
+        .map(function (r) { return { id: r.id, data: r.data, ora: r.ora || "", durata: Number(r.durata) || 60, luogo: r.luogo || "",
+          argomenti: (r.argomenti || []).map(function (id) { const l = TD.lezione(id); return l ? l.titolo : ""; }).filter(Boolean) }; }),
       percorso: c.percorsoMisura ? { nome: c.percorsoMisura.nome, descr: c.percorsoMisura.descr || "", incontri: c.percorsoMisura.incontri.map(function (inc) { return { titolo: inc.titolo, lezioni: inc.lezioni }; }) } : null,
       lezioniPersonali: TD.lezioniPersonaliPer ? TD.lezioniPersonaliPer(c, k) : [],
       casella: TD.casellaPer ? TD.casellaPer(c) : null,
@@ -136,6 +140,7 @@
     k.ricevuta = new Date().toISOString();
     k.firma = firma === true ? "verificata" : "non verificabile";
     k.esito = k.quiz.length ? TD.scambio.correggi(k.quiz, k.risposte) : null;
+    k.sbagliate = TD.ripasso && TD.ripasso.sbagliateDaCorrezione ? TD.ripasso.sbagliateDaCorrezione(k.quiz, k.esito) : [];
     k.stato = "corretta";
     // compiti: segna quelli fatti dall'allievo
     (c.compiti || []).forEach(function (cp) {

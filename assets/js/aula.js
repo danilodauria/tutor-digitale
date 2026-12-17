@@ -25,7 +25,7 @@
          altrimenti in aula comparirebbe ««Rimozione sicura»» */
       const proposta = function (s) { return String(s || "").replace(/[«»]/g, "").trim(); };
       return qz.filter(function (q) { return q.opzioni && q.opzioni.length >= 2; }).map(function (q, i) {
-        return { n: i + 1, tipo: q.tipo, testo: q.testo, proposta: proposta(q.proposta), opzioni: q.opzioni.map(function (o) { return o.t; }), giusta: q.opzioni.findIndex(function (o) { return o.ok; }), spiegazione: q.spiegazione || "" };
+        return { n: i + 1, tipo: q.tipo, key: q.key || ((q.tipo ? q.tipo + ":" : "") + (q.testo || "")), testo: q.testo, proposta: proposta(q.proposta), opzioni: q.opzioni.map(function (o) { return o.t; }), giusta: q.opzioni.findIndex(function (o) { return o.ok; }), spiegazione: q.spiegazione || "" };
       });
     },
     /* punteggio: 1000 punti alla risposta giusta, meno quanto più si è lenti (minimo 500) */
@@ -103,6 +103,33 @@
       const opzioni = Array.isArray(q.opzioni) ? q.opzioni : [];
       if (opzioni.length) parti.push("Risposte: " + opzioni.map(function (o, i) { return "ABCD"[i] + ", " + o; }).join("; ") + ".");
       return parti.join(" ").trim();
+    },
+    /* presenze automatiche dal quiz di gruppo (48): i telefoni abbinati a un
+       partecipante dell'elenco entrano tra i presenti nella lezione di oggi,
+       creandola se manca e senza toccare chi non era collegato. */
+    presenzeQuiz: function (c, giocatori, abbinamenti, data) {
+      if (!c) return { ok: false, aggiunti: 0, presenti: [], motivo: "cliente" };
+      data = data || TD.oggi();
+      const parti = c.partecipanti || [];
+      const presenti = [];
+      Object.keys(giocatori || {}).forEach(function (id) {
+        const pid = abbinamenti && abbinamenti[id];
+        if (pid && parti.some(function (p) { return p.id === pid; }) && presenti.indexOf(pid) < 0) presenti.push(pid);
+      });
+      if (!presenti.length) return { ok: false, aggiunti: 0, presenti: [], motivo: "nessun-partecipante" };
+      c.registro = Array.isArray(c.registro) ? c.registro : [];
+      let r = c.registro.find(function (x) { return x.data === data && x.stato !== "pianificata"; }) ||
+        c.registro.find(function (x) { return x.data === data && x.stato === "pianificata"; });
+      let creato = false;
+      if (!r) {
+        r = { id: TD.uid("r"), data: data, ora: new Date().toTimeString().slice(0, 5), durata: 60, luogo: c.luogo || "", argomenti: [], note: "", importo: "", pagato: false, stato: "svolta", presenti: [] };
+        c.registro.push(r); creato = true;
+      }
+      if (r.stato === "pianificata") r.stato = "svolta";
+      r.presenti = Array.isArray(r.presenti) ? r.presenti : [];
+      let aggiunti = 0;
+      presenti.forEach(function (pid) { if (r.presenti.indexOf(pid) < 0) { r.presenti.push(pid); aggiunti++; } });
+      return { ok: true, aggiunti: aggiunti, presenti: presenti, creato: creato, incontroId: r.id };
     }
   };
 
@@ -166,7 +193,7 @@
       const nome = String(m.nome || "Partecipante").slice(0, 24);
       const nuovo = !H.giocatori[m.id];
       const rinominato = !nuovo && H.giocatori[m.id].nome !== nome;
-      if (nuovo) H.giocatori[m.id] = { nome: nome, punti: 0, giuste: 0, visto: Date.now() };
+      if (nuovo) H.giocatori[m.id] = { nome: nome, punti: 0, giuste: 0, visto: Date.now(), sbagliate: [] };
       else { H.giocatori[m.id].visto = Date.now(); if (rinominato) H.giocatori[m.id].nome = nome; }
       /* il telefono si riannuncia ogni 5 secondi finché si aspetta: si risponde sempre,
          ma si ridisegna solo se è cambiato qualcosa (altrimenti i clic vanno persi) */
@@ -211,6 +238,8 @@
       const r = H.risposte[id], g = H.giocatori[id]; if (!g) return;
       const ok = r.scelta === q.giusta;
       g.punti += TD.aula.punti(ok, r.ms, H.tempo * 1000); if (ok) g.giuste++;
+      else if (!Array.isArray(g.sbagliate)) g.sbagliate = [];
+      if (!ok) { g.sbagliate = (g.sbagliate || []).slice(-39); g.sbagliate.push({ key: q.key || ((q.tipo || "mc") + ":" + (q.testo || "")), testo: String(q.testo || "").slice(0, 300), tipo: q.tipo || "" }); }
     });
     trasmetti(statoPubblico()); ridisegna();
   }
@@ -363,7 +392,7 @@
         (H.max === 1
           ? r ? '<p class="aula-grande">' + E(r.nome) + ": " + r.giuste + " risposte giuste su " + r.totale + " (" + r.perc + "%) · " + r.punti + " punti.</p>" : '<p class="muted">Nessuna risposta ricevuta.</p>'
           : H.manuale ? '<p class="aula-grande">Bravi tutti! Le risposte per alzata di mano non hanno classifica.</p>' : classificaHtml(20)) +
-        '<div class="actions">' + (!H.manuale && nG && TD.cliente(H.clienteId) ? '<button class="btn btn-primary" id="aSalva">' + I("check") + "Salva i risultati nella scheda " + (H.max === 1 ? "del cliente" : "del gruppo") + "</button>" : "") + '<button class="btn" id="aChiudi">Chiudi l\'aula</button></div></section>';
+        '<div class="actions">' + (!H.manuale && nG && TD.cliente(H.clienteId) ? '<button class="btn btn-primary" id="aSalva">' + I("check") + "Salva i risultati nella scheda " + (H.max === 1 ? "del cliente" : "del gruppo") + "</button>" + (H.max > 1 && (((TD.cliente(H.clienteId) || {}).partecipanti) || []).length ? '<button class="btn" id="aPresenze">' + I("users") + "Segna presenti nella lezione di oggi</button>" : "") : "") + '<button class="btn" id="aChiudi">Chiudi l\'aula</button></div></section>';
     }
     const titoloSolo = H.fase === "pronto" ? "Quiz dal telefono" : H.max === 1 ? "Quiz dal telefono · una persona" : "Quiz dal telefono · fino a 4 persone";
     appEl.innerHTML = TD.intest(H.solo ? titoloSolo : "Modalità gruppo in aula",
@@ -433,13 +462,20 @@
       let salvati = 0;
       TD.aula.classifica(H.giocatori).forEach(function (g) {
         const pid = (H.abbinamenti && H.abbinamenti[g.id]) || TD.aula.trovaPartecipante(g.nome, parts);
-        const voce = { id: TD.uid("q"), data: TD.oggi(), liv: "", dev: "aula", giuste: g.giuste, totale: H.domande.length, perc: Math.round(100 * g.giuste / H.domande.length), partecipante: pid || "", nome: g.nome, aula: true };
+        const voce = { id: TD.uid("q"), data: TD.oggi(), liv: "", dev: "aula", giuste: g.giuste, totale: H.domande.length, perc: Math.round(100 * g.giuste / H.domande.length), partecipante: pid || "", nome: g.nome, aula: true, sbagliate: (g.sbagliate || []).slice(0, 40) };
         if (H.max === 1) voce.individuale = true;
         else voce.sessione = sessione;
         c.quiz.push(voce);
         salvati++;
       });
       TD.salva(); TD.toast(salvati + " risultati salvati nella scheda di " + TD.nomeCliente(c) + ".");
+    };
+    if ($("aPresenze")) $("aPresenze").onclick = function () {
+      const c = TD.cliente(H.clienteId); if (!c) return;
+      const esito = TD.aula.presenzeQuiz(c, H.giocatori, H.abbinamenti, TD.oggi());
+      if (!esito.ok) { TD.toast("Nessun telefono abbinato a un partecipante dell'elenco: nessuna presenza segnata."); return; }
+      TD.salva();
+      TD.toast(esito.presenti.length + (esito.presenti.length === 1 ? " partecipante segnato presente" : " partecipanti segnati presenti") + (esito.creato ? " nella lezione di oggi." : " nella lezione di oggi (" + esito.aggiunti + (esito.aggiunti === 1 ? " nuovo" : " nuovi") + ")."));
     };
   }
 

@@ -42,6 +42,7 @@
     const avvAuto = TD.MODO !== "allievo" && TD.backupAuto ? TD.backupAuto.avviso() : null;
     const autoAttivo = TD.MODO !== "allievo" && TD.backupAuto ? TD.backupAuto.stato().attivo : false;
     const serveCopia = TD.MODO !== "allievo" && TD.db.clienti.length && (!TD.db.esportato || Date.now() - new Date(TD.db.esportato).getTime() > 7 * 86400000);
+    const avvHome = TD.MODO !== "allievo" && TD.avvisiHome ? TD.avvisiHome(TD.db, { backupAvviso: avvAuto, backupAttivo: autoAttivo, serveCopia: serveCopia }) : [];
 
     app.innerHTML =
       '<section class="hero"><div class="wrap hero-grid">' +
@@ -65,10 +66,10 @@
           stat(oreMese.toLocaleString("it-IT", { maximumFractionDigits: 1 }), "ore insegnate nel mese", "clock", "#/agenda") +
           stat(TD.db.attestati.length, "attestati rilasciati", "award", "#/documenti") +
         "</section>" +
-        (avvAuto
-          ? '<a class="note-box" href="#/impostazioni">' + I("alert") + "<div><strong>" + E(avvAuto.titolo) + "</strong><br>" + E(avvAuto.testo) + "</div></a>"
-          : (!autoAttivo && serveCopia
-            ? '<a class="note-box" href="#/impostazioni">' + I("lock") + "<div><strong>" + (TD.db.esportato ? "L'ultima copia di sicurezza è del " + E(TD.dataIt(TD.db.esportato)) : "Non hai ancora salvato una copia di sicurezza") + "</strong><br>Fai un backup cifrato con password: un minuto, e i dati dei clienti sono al sicuro anche su chiavetta o cloud.</div></a>" : "")) +
+        '<section class="card" id="avvisiHome"><h2>' + I("alert") + "Avvisi" + (avvHome.length ? " (" + avvHome.length + ")" : "") + "</h2>" +
+          (avvHome.length ? '<ul class="list">' + avvHome.map(function (a) {
+            return '<li><a href="' + E(a.link) + '">' + I(a.icona) + '<span>' + E(a.testo) + '</span>' + I("arrow") + "</a></li>";
+          }).join("") + "</ul>" : '<p class="muted">' + I("check") + " Nessun avviso da gestire: sei in pari." + "</p>") + "</section>" +
 
         '<section class="tiles">' +
           tile("#/percorsi", "book", "Lezioni", TD.LEZIONI.length + " lezioni in " + TD.LIVELLI.length + " livelli e " + TD.PERCORSI.length + " percorsi") +

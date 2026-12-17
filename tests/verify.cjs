@@ -19,7 +19,7 @@ const html = leggi("index.html"), sw = leggi("sw.js");
 const VER = JSON.parse(leggi("package.json")).version;
 const SOLO_ALLIEVO = ["app-allievo.js"];
 const SOLO_VERIFICA = ["verifica.js"];
-const SOLO_TUTOR = ["views-clienti.js", "views-documenti.js", "views-altro.js", "views-allievi.js", "views-lavoro.js", "views-percorsi.js", "views-editor.js", "fattura.js", "sync.js", "schermo.js", "ripasso.js"];
+const SOLO_TUTOR = ["views-clienti.js", "views-documenti.js", "views-altro.js", "views-allievi.js", "views-lavoro.js", "views-percorsi.js", "views-editor.js", "fattura.js", "sync.js", "schermo.js", "avvisi.js", "corsi.js"];
 js.forEach((f) => {
   if (SOLO_ALLIEVO.includes(f) || SOLO_VERIFICA.includes(f)) return;
   ok(html.includes('src="assets/js/' + f + '?v=' + VER + '"'), "index.html non carica " + f + " con ?v=" + VER);
@@ -71,7 +71,7 @@ const ctx = {
 };
 ctx.window = ctx; ctx.self = ctx; ctx.Blob = Blob;
 vm.createContext(ctx);
-["data-lezioni.js", "data-quiz.js", "data-documenti.js", "data-segni.js", "core.js", "pdf.js", "scambio.js", "backup-auto.js", "views-lezioni.js", "views-quiz.js", "views-palestra.js", "views-clienti.js", "views-documenti.js", "views-altro.js", "views-allievi.js", "views-lavoro.js", "remoto.js", "qr.js", "relay.js", "fattura.js", "guide.js", "ripasso.js", "views-percorsi.js", "views-editor.js", "aula.js", "segni.js", "accessibilita.js", "sync.js", "casella.js", "aiuto.js", "assistente.js", "marchio.js"]
+["data-lezioni.js", "data-quiz.js", "data-documenti.js", "data-segni.js", "core.js", "pdf.js", "scambio.js", "backup-auto.js", "views-lezioni.js", "views-quiz.js", "views-palestra.js", "views-clienti.js", "views-documenti.js", "views-altro.js", "views-allievi.js", "views-lavoro.js", "remoto.js", "qr.js", "relay.js", "fattura.js", "guide.js", "ripasso.js", "avvisi.js", "corsi.js", "conferme.js", "firme.js", "views-percorsi.js", "views-editor.js", "aula.js", "segni.js", "accessibilita.js", "sync.js", "casella.js", "aiuto.js", "assistente.js", "marchio.js"]
   .forEach((f) => vm.runInContext(leggi("assets/js/" + f), ctx, { filename: f }));
 const TD = ctx.TD;
 
@@ -1322,7 +1322,7 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     const allieviSrc = leggi("assets/js/views-allievi.js");
     ok(allieviSrc.includes("Ripasso mirato") && allieviSrc.includes("TD.ripasso.perPartecipante") && allieviSrc.includes('id="ripMsg"') && allieviSrc.includes('id="ripCop"') && allieviSrc.includes('id="ripComm"'), "ripasso: la correzione mostra il ripasso mirato con messaggio, copia e commento");
     ok(allieviSrc.includes("non suggerisco ripassi inventati") && allieviSrc.includes("non serve un ripasso mirato"), "ripasso: la correzione spiega i casi senza collegamenti e senza errori");
-    ok(html.includes("ripasso.js?v=" + VER) && sw.includes("assets/js/ripasso.js?v=" + VER) && !leggi("allievo/index.html").includes("ripasso.js"), "ripasso: il modulo è caricato e in cache solo nell'app tutor");
+    ok(html.includes("ripasso.js?v=" + VER) && sw.includes("assets/js/ripasso.js?v=" + VER) && leggi("allievo/index.html").includes("ripasso.js?v=" + VER) && leggi("allievo/sw.js").includes("../assets/js/ripasso.js?v=" + VER), "ripasso esteso: il modulo è caricato e in cache in entrambe le app");
   }
 
   /* 19. sincronizzazione: unione di due archivi (13) */
@@ -1416,6 +1416,188 @@ js.concat(["index.html", "assets/css/styles.css"]).forEach((f) => {
     ok(reg.length >= 1 && reg.every((k) => TD.CHIAVI_AUTORE.includes(k.chiave) || !k.editore), "chiavi: ogni chiave editore del registro è anche nel programma");
     for (const k of reg) ok(await S.impronta(k.chiave) === k.impronta, "chiavi: impronta di " + k.nome + " corretta");
     for (const k of TD.CHIAVI_AUTORE) { let buona = true; try { await crypto.subtle.importKey("raw", S.deb64u(k), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]); } catch (e) { buona = false; } ok(buona, "chiavi: chiave dell'autore valida (P-256)"); }
+  }
+  /* 52. follow-up 1.22.0: avvisi home, versione pronta, firme, aiuto, ripasso, presenze, edizione, conferme, lettura a passi */
+  {
+    /* 64. avvisi in home tutor */
+    const fakeDb = { clienti: [
+      { id: "cA", nome: "Anna", registro: [], casellaVoci: [
+        { id: "v1", tipo: "aiuto", aiuto: { stato: "aperta" } },
+        { id: "v2", tipo: "aiuto", aiuto: { stato: "presa-in-carico" } },
+        { id: "v3", tipo: "aiuto", aiuto: { stato: "risolta" } },
+        { id: "v4", tipo: "conferma", conferma: { gestita: false, data: "2026-12-20", stato: "confermato" } },
+        { id: "v5", tipo: "conferma", conferma: { gestita: true, data: "2026-12-18", stato: "confermato" } }
+      ], consegne: [{ id: "k1", esito: { perc: 50 }, stato: "corretta" }, { id: "k2", esito: { perc: 80 }, stato: "rimandata" }] }
+    ] };
+    const av = TD.avvisiHome(fakeDb, { backupAvviso: { titolo: "Backup vecchio", testo: "Fai un backup adesso." } });
+    ok(av.length === 4 && av.some((x) => x.link === "#/aiuti" && /1 richiesta di aiuto/.test(x.testo)), "avvisi home: una richiesta di aiuto aperta da leggere (senza contare prese in carico e risolte)");
+    ok(av.some((x) => x.link === "#/agenda" && /1 conferma di presenza/.test(x.testo)), "avvisi home: una conferma di presenza da mettere in agenda");
+    ok(av.some((x) => x.link === "#/allievi" && /1 correzione pronta/.test(x.testo)), "avvisi home: una correzione pronta da rimandare");
+    ok(av.some((x) => x.link === "#/impostazioni" && /Backup vecchio/.test(x.testo)), "avvisi home: il backup in ritardo è tra gli avvisi");
+    ok(TD.avvisiHome({ clienti: [], esportato: "2026-12-01" }, { serveCopia: true }).some((x) => /copia di sicurezza/.test(x.testo)), "avvisi home: senza backup configurato ricorda la copia di sicurezza");
+    ok(TD.avvisiHome({ clienti: [] }, {}).length === 0, "avvisi home: senza cose da fare l'elenco è vuoto");
+    ok(leggi("assets/js/views-lezioni.js").includes("TD.avvisiHome") && leggi("assets/js/views-lezioni.js").includes("backupAuto.avviso") && html.includes("avvisi.js?v=" + VER) && sw.includes("assets/js/avvisi.js?v=" + VER), "avvisi home: la home del tutor mostra la scheda Avvisi (e il modulo è in cache)");
+
+    /* 50. avviso nuova versione con Aggiorna */
+    const initSrc = leggi("assets/js/init.js"), swSrc = leggi("sw.js"), swASrc = leggi("allievo/sw.js");
+    ok(initSrc.includes("avvisoVersione") && initSrc.includes("avvisoAggiorna") && initSrc.includes("controllerchange") && initSrc.includes("tipo: \"aggiorna\""), "versione: banner con Aggiorna e ricarica dopo il cambio di controller");
+    ok(swSrc.includes("addEventListener(\"message\"") && swSrc.includes("tipo === \"aggiorna\"") && swSrc.includes("self.skipWaiting()") && swASrc.includes("tipo === \"aggiorna\""), "versione: i service worker attendono il messaggio aggiorna prima di attivarsi");
+    ok(!/install[\s\S]{0,300}skipWaiting\(\)\)\)/.test(swSrc.split("message")[0]), "versione: l'installazione non attiva subito la nuova versione");
+
+    /* 40. foglio firme digitale */
+    const FR = TD.firme;
+    ok(!!FR && typeof FR.salvaFirma === "function" && typeof FR.firmeDi === "function" && typeof FR.immaginiPerPdf === "function", "firme: modulo presente");
+    ok(FR.dataUrlOk("data:image/png;base64,iVBORw0KGgo=") && !FR.dataUrlOk("data:text/html;base64,PHNjcmlwdD4=") && !FR.dataUrlOk("javascript:alert(1)") && !FR.dataUrlOk("data:image/png;base64,iVBORw0KGgo=" + "A".repeat(500001)), "firme: accetta solo immagini png/jpeg entro il limite");
+    const cFr = { id: "cF", tipo: "ente", ragione: "Associazione", referente: "Lucia Bianchi", partecipanti: [{ id: "p1", nome: "Anna Bianchi" }, { id: "p2", nome: "Marco Neri" }] };
+    const rFr = { id: "rF", data: "2026-12-10", stato: "svolta" };
+    const png = "data:image/png;base64,iVBORw0KGgo=";
+    const f1 = FR.salvaFirma(cFr, rFr, { pid: "p1", nome: "Anna Bianchi" }, png, Date.parse("2026-12-10T10:00:00Z"));
+    ok(f1.ok && f1.tipo === "partecipante" && f1.id === "p1" && rFr.firme.p1.dati === png && rFr.firme.p1.nome === "Anna Bianchi", "firme: la firma del partecipante entra in r.firme[pid]");
+    const f2 = FR.salvaFirma(cFr, rFr, { pid: "", nome: "Neri Marco" }, png);
+    ok(f2.ok && f2.tipo === "partecipante" && f2.id === "p2" && rFr.firme.p2 && !(rFr.firmeLibere || []).length, "firme: il nome scritto in ordine diverso trova il partecipante in elenco");
+    const f3 = FR.salvaFirma(cFr, rFr, { pid: "__referente__" }, png);
+    ok(f3.ok && f3.tipo === "referente" && rFr.firmaReferente.nome === "Lucia Bianchi", "firme: il referente dell'ente firma in r.firmaReferente");
+    const f4 = FR.salvaFirma(cFr, rFr, { pid: "", nome: "Ospite Prova" }, png, 1700000000000);
+    ok(f4.ok && f4.tipo === "libera" && Array.isArray(rFr.firmeLibere) && rFr.firmeLibere.length === 1, "firme: chi non è in elenco va in r.firmeLibere");
+    FR.salvaFirma(cFr, rFr, { pid: "", nome: "ospite prova" }, png, 1700000000001);
+    ok(rFr.firmeLibere.length === 1 && rFr.firmeLibere[0].quando === 1700000000001, "firme: la stessa persona libera aggiorna la firma senza duplicarla");
+    ok(FR.salvaFirma({ tipo: "persona" }, { id: "r" }, { pid: "__referente__" }, png).ok === false && FR.salvaFirma(cFr, rFr, { pid: "p1" }, "boh").ok === false, "firme: referente solo per gli enti e firma vuota rifiutata");
+    const riep = FR.firmeDi(cFr, rFr);
+    ok(riep.length === 4 && riep[0].chiave === "p1" && riep[1].chiave === "p2" && riep[2].chiave === "referente" && riep[3].chiave.indexOf("libera:") === 0, "firme: il PDF riceve partecipanti, referente e firme libere");
+    ok(FR.dataFirma(1700000000000).length > 0 && FR.dataFirma(0) === "", "firme: data della firma leggibile");
+    ok(FR.tutorCard(cFr, [{ id: "rF", data: "2026-12-10", stato: "svolta" }]).includes('id="frApri"') && FR.tutorCard(cFr, []).includes("Nessun incontro svolto"), "firme: il registro presenze offre l'apertura della raccolta firme");
+    const lavoro = leggi("assets/js/views-lavoro.js");
+    ok(lavoro.includes("firmeCardWrap") && lavoro.includes("immaginiPerPdf") && lavoro.includes("d.firme(") && lavoro.includes("Firme digitali"), "firme: il PDF presenze inserisce le firme digitali con d.firme");
+    ok(leggi("assets/js/firme.js").includes('TD.rotta("/firma"') && html.includes("firme.js?v=" + VER) && htmlA.includes("firme.js?v=" + VER) && sw.includes("assets/js/firme.js?v=" + VER) && swA.includes("../assets/js/firme.js?v=" + VER), "firme: rotta /firma nell'app Allievo e modulo in cache in entrambe le app");
+
+    /* 65. presa in carico e risposta alle richieste di aiuto */
+    const aiutoSrc = leggi("assets/js/aiuto.js"), casSrc = leggi("assets/js/casella.js");
+    const A = TD.aiuto;
+    ok(typeof A.prendiInCarico === "function" && typeof A.rispondi === "function" && typeof A.pubblicaCasella === "function", "aiuto: funzioni di presa in carico, risposta e pubblicazione nella casella");
+    const clientiPrima = TD.db.clienti;
+    const cAiuto = { id: "cAiuto", nome: "Anna", casellaVoci: [] };
+    TD.db.clienti = [cAiuto];
+    const vAiuto = A.voceDaRichiesta({ id: "aiuto-prova-1", clienteId: "cAiuto", lezione: "Lezione", passo: 2, passiTot: 4, passoTesto: "Tocca qui", messaggio: "Non trovo il pulsante", nome: "Anna", creato: 1000 });
+    cAiuto.casellaVoci = TD.casellaUnisci([], [vAiuto], 1000000000);
+    ok(A.richiesteTutor().length === 1 && A.richiesteTutor()[0].stato === "aperta", "aiuto: la richiesta nuova è «aperta» nell'elenco del tutor");
+    const presa = A.prendiInCarico("cAiuto", vAiuto.id);
+    ok(presa && presa.aiuto.stato === "presa-in-carico" && A.richiesteTutor().length === 1 && A.richiesteTutor()[0].stato === "presa-in-carico", "aiuto: la presa in carico resta visibile e segna lo stato");
+    const risp = A.rispondi("cAiuto", vAiuto.id, "Tocca il pulsante blu in alto", "Tutor Prova");
+    ok(risp && risp.aiuto.stato === "risolta" && risp.aiuto.risposta.testo === "Tocca il pulsante blu in alto" && risp.aiuto.risposta.da === "Tutor Prova", "aiuto: la risposta breve viene salvata con autore e data");
+    ok(A.richiesteTutor().length === 0 && A.rispondi("cAiuto", vAiuto.id, "   ", "T") === null, "aiuto: risolta esce dall'elenco e una risposta vuota non è valida");
+    const voceLetta = TD.casellaUnisci([], [{ id: "a-letto", tipo: "aiuto", titolo: "Aiuto", da: "Anna", aiuto: { lezione: "L", passo: 1, passiTot: 2, passoTesto: "p", stato: "presa-in-carico", risposta: { testo: "Ecco fatto", da: "Tutor", quando: 1700000000000 } } }], 100)[0];
+    ok(voceLetta.aiuto.stato === "presa-in-carico" && voceLetta.aiuto.risposta && voceLetta.aiuto.risposta.testo === "Ecco fatto", "aiuto: la casella cifrata conserva presa in carico e risposta");
+    ok(casSrc.includes("Risposta del tutor") && casSrc.includes("Presa in carico") && aiutoSrc.includes("data-prendi") && aiutoSrc.includes("data-rispondi-form") && aiutoSrc.includes("Invia la risposta"), "aiuto: il tutor prende in carico e risponde, l'allievo legge la risposta nella casella");
+    TD.db.clienti = clientiPrima;
+
+    /* 66. ripasso per tutti i quiz e nell'app Allievo */
+    const R = TD.ripasso;
+    const sbag = [{ key: "mc:Che cos'è una cartella?", testo: "Che cos'è una cartella?" }, { key: "mc:Domanda senza collegamento", testo: "Domanda senza collegamento" }];
+    const rS = R.perSbagliate(sbag, { nome: "Anna", giuste: 3, totale: 5 });
+    ok(rS.nome === "Anna" && rS.errori === 2 && rS.lezioni.some((l) => l.id === "pc-1-1") && rS.senzaCollegamento.length === 1, "ripasso esteso: perSbagliate collega le lezioni alle domande sbagliate senza inventare");
+    ok(R.lezioniDaSbagliate(sbag).length === rS.lezioni.length && R.normalizzaSbagliate(sbag).length === 2 && R.normalizzaSbagliate([null, {}, { key: "" }]).length === 0 && R.normalizzaSbagliate(["Testo"]).length === 1, "ripasso esteso: normalizza le sbagliate e ne ricava le lezioni");
+    const qA = { tipo: "mc", key: "mc:Che cos'è una cartella?", testo: "Che cos'è una cartella?", opzioni: [{ t: "Contenitore", ok: true }, { t: "Virus", ok: false }] };
+    const esA = TD.scambio.correggi([qA], { 0: "Virus" });
+    const rQ = R.perQuiz([qA], esA, "Anna");
+    ok(rQ.nome === "Anna" && rQ.errori === 1 && rQ.lezioni[0].id === "pc-1-1" && R.bloccoHtml(rQ, { messaggio: false }).includes("Ripasso mirato") && !R.bloccoHtml(rQ, { messaggio: false }).includes("<textarea"), "ripasso esteso: perQuiz e bloccoHtml per l'app Allievo");
+    ok(R.bloccoHtml(R.perQuiz([qA], TD.scambio.correggi([qA], { 0: "Contenitore" }), "Anna"), {}) === "", "ripasso esteso: con tutte giuste il blocco non compare");
+    ok(R.sbagliateDaCorrezione([qA], esA).length === 1 && R.sbagliateDaCorrezione([qA], esA)[0].key === "mc:Che cos'è una cartella?", "ripasso esteso: le sbagliate si salvano dalla correzione con la chiave della domanda");
+    const quizSrc = leggi("assets/js/views-quiz.js"), allSrc = leggi("assets/js/app-allievo.js"), cliSrc = leggi("assets/js/views-clienti.js"), allieviSrc = leggi("assets/js/views-allievi.js");
+    ok(quizSrc.includes("TD.ripasso") && quizSrc.includes("bloccoHtml") && quizSrc.includes("sbagliate"), "ripasso esteso: il risultato del quiz mostra il ripasso e salva le sbagliate");
+    ok(allSrc.includes("TD.ripasso.bloccoHtml") && allSrc.includes("TD.conferme.cardHtml") && allSrc.includes("appuntamenti"), "ripasso esteso: la correzione nell'app Allievo mostra il ripasso e il kit porta gli appuntamenti");
+    ok(cliSrc.includes("ripassoRiga") && cliSrc.includes("lezioniDaSbagliate"), "ripasso esteso: la scheda cliente propone il ripasso accanto ai risultati");
+    ok(allieviSrc.includes("k.sbagliate") && allieviSrc.includes("sbagliateDaCorrezione"), "ripasso esteso: la consegna dell'allievo salva le sbagliate");
+
+    /* 48. presenze automatiche dal quiz di gruppo */
+    const au = TD.aula;
+    ok(typeof au.presenzeQuiz === "function", "aula: funzione presenzeQuiz presente");
+    const oggi = TD.oggi();
+    const cAu = { id: "cAu", luogo: "Sede", partecipanti: [{ id: "pa", nome: "Anna" }, { id: "pb", nome: "Bruno" }, { id: "pc", nome: "Carla" }], registro: [] };
+    const esNo = au.presenzeQuiz(cAu, { g1: {} }, { g1: "px" }, oggi);
+    ok(esNo.ok === false && cAu.registro.length === 0, "aula: senza telefoni abbinati a partecipanti non inventa presenze");
+    const es1 = au.presenzeQuiz(cAu, { g1: {}, g2: {}, g3: {} }, { g1: "pa", g2: "pb", g3: "p-out" }, oggi);
+    ok(es1.ok && es1.creato && es1.aggiunti === 2 && cAu.registro.length === 1 && cAu.registro[0].stato === "svolta" && cAu.registro[0].presenti.join(",") === "pa,pb", "aula: crea la lezione di oggi con soli i partecipanti abbinati (Carla resta assente)");
+    const es2 = au.presenzeQuiz(cAu, { g1: {}, g2: {} }, { g1: "pa", g2: "pc" }, oggi);
+    ok(es2.ok && !es2.creato && es2.aggiunti === 1 && cAu.registro.length === 1 && cAu.registro[0].presenti.sort().join(",") === "pa,pb,pc", "aula: aggiorna la lezione di oggi senza duplicarla");
+    cAu.registro = [{ id: "rP", data: "2026-12-30", ora: "10:00", stato: "pianificata" }];
+    const es3 = au.presenzeQuiz(cAu, { g1: {} }, { g1: "pa" }, "2026-12-30");
+    ok(es3.ok && es3.creato === false && cAu.registro[0].stato === "svolta" && cAu.registro[0].presenti.join(",") === "pa", "aula: la lezione pianificata di oggi diventa svolta e prende i presenti");
+    ok(au.domandePubbliche(TD.generaQuiz({ liv: 0, dev: "pc", n: 1 })).every((q) => typeof q.key === "string" && q.key.length > 0), "aula: le domande pubbliche portano la chiave per il ripasso");
+    const aulaSrc = leggi("assets/js/aula.js");
+    ok(aulaSrc.includes("aPresenze") && aulaSrc.includes("presenzeQuiz") && aulaSrc.includes("sbagliate") && aulaSrc.includes("Segna presenti nella lezione di oggi"), "aula: pulsante presenze e sbagliate per giocatore");
+
+    /* 56. nuova edizione del corso */
+    const cOrig = { id: "cO", tipo: "ente", ragione: "Comune", referente: "Lucia", luogo: "Sala", dispositivi: ["pc"], livelli: { pc: 1 }, percorsoMisura: { obiettivi: ["a"], livello: 2 },
+      partecipanti: [{ id: "p1", nome: "Anna" }, { id: "p2", nome: "Bruno" }], registro: [{ id: "r1", data: "2026-01-10" }], quiz: [{ id: "q1" }], compiti: [{ id: "k1" }], consegne: [{ id: "cs1" }], completate: ["pc-0-1"], attestati: [{ id: "a1" }], casella: { stanza: "x" }, casellaVoci: [{ id: "v1" }] };
+    const ed = TD.nuovaEdizione(cOrig, 1700000000000);
+    ok(ed && ed.id !== cOrig.id && ed.ragione === "Comune" && ed.referente === "Lucia" && ed.luogo === "Sala" && ed.dispositivi.join() === "pc" && ed.livelli.pc === 1, "nuova edizione: copia anagrafica, dispositivi e livelli");
+    ok(ed.partecipanti.length === 2 && ed.partecipanti.every((p, i) => p.nome === cOrig.partecipanti[i].nome && p.id !== cOrig.partecipanti[i].id), "nuova edizione: copia i partecipanti con codici nuovi");
+    ok(ed.percorsoMisura.livello === 2 && ed.percorsoMisura.obiettivi !== cOrig.percorsoMisura.obiettivi && ed.percorsoMisura.obiettivi[0] === "a", "nuova edizione: copia il percorso di misura senza condividerlo");
+    ok(ed.registro.length === 0 && ed.quiz.length === 0 && ed.compiti.length === 0 && ed.consegne.length === 0 && ed.attestati.length === 0 && ed.completate.length === 0 && !ed.casella && !ed.casellaVoci, "nuova edizione: esclude registro, quiz, compiti, consegne, casella e attestati");
+    ok(ed.edizione.di === "cO" && ed.edizione.numero === 2 && ed.stato === "attivo", "nuova edizione: ricorda da quale scheda deriva");
+    const primaClienti = TD.db.clienti;
+    TD.db.clienti = [cOrig];
+    const creata = TD.creaNuovaEdizione("cO", 1700000000001);
+    ok(creata && TD.db.clienti.length === 2 && TD.db.clienti[1].id === creata.id && TD.creaNuovaEdizione("non-esiste") === null, "nuova edizione: la scheda nuova viene salvata accanto alla vecchia");
+    TD.db.clienti = primaClienti;
+    ok(cliSrc.includes('id="nuovaEdizione"') && cliSrc.includes("TD.creaNuovaEdizione") && html.includes("corsi.js?v=" + VER) && sw.includes("assets/js/corsi.js?v=" + VER), "nuova edizione: pulsante nella scheda cliente e modulo in cache");
+
+    /* 46. conferma presenza prossima lezione dall'app Allievo */
+    const CO = TD.conferme;
+    ok(!!CO && typeof CO.creaConferma === "function" && typeof CO.applicaConferma === "function" && typeof CO.riprova === "function", "conferme: modulo presente");
+    const domani = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+    const appA = { id: "rApp", data: domani, ora: "17:00", durata: 60, luogo: "Sala", argomenti: ["pc-0-1"] };
+    const appVecchio = { id: "rVecchio", data: "2020-01-01", ora: "10:00" };
+    const dApp = { appuntamenti: [appVecchio, appA], allievo: { clienteId: "cConf", nome: "Anna Bianchi", ente: "Comune" }, casellaVoci: [] };
+    const pross = CO.prossima(dApp);
+    ok(pross && pross.id === "rApp" && pross.data === domani, "conferme: sceglie la prossima lezione futura ordinata per data e ora");
+    const allievoPrima = TD.db.allievo;
+    TD.db.allievo = { clienteId: "cConf", nome: "Anna Bianchi", ente: "Comune" };
+    const recC = CO.creaConferma(appA, "confermato", "Arrivo alle 17:10", 1700000000000);
+    ok(recC.risposta === "confermato" && recC.stato === "da-inviare" && recC.clienteId === "cConf" && recC.appuntamentoId === "rApp" && recC.data === domani, "conferme: crea la risposta con i dati della lezione");
+    const recR = CO.creaConferma(appA, "rinvio", "Sono influenzata", 1700000000001);
+    TD.db.allievo = allievoPrima;
+    ok(recR.risposta === "rinvio" && CO.testoConferma(recR).indexOf("Vorrei rinviare") > 0 && CO.testoConferma(recR).indexOf("Sono influenzata") > 0 && CO.testoConferma(recC).indexOf("Confermo la presenza") > 0, "conferme: testi pronti per conferma e richiesta di rinvio");
+    const vConf = TD.casellaUnisci([], [CO.voceDaConferma(recC)], 100)[0];
+    ok(vConf.tipo === "conferma" && vConf.conferma.stato === "confermato" && vConf.conferma.gestita === false && vConf.conferma.data === domani, "conferme: la voce per la casella è pulita e accettata");
+    const vConfR = TD.casellaUnisci([], [CO.voceDaConferma(recR)], 100)[0];
+    ok(vConfR.tipo === "conferma" && vConfR.conferma.stato === "rinvio" && vConfR.titolo.indexOf("rinviare") > 0, "conferme: la richiesta di rinvio arriva come conferma di tipo rinvio");
+    const clientiConf = TD.db.clienti;
+    const cConf = { id: "cConf", nome: "Anna", cognome: "Bianchi", registro: [Object.assign({}, appA, { stato: "pianificata" })], casellaVoci: [] };
+    TD.db.clienti = [cConf];
+    const voceConf = CO.voceDaConferma(recC);
+    cConf.casellaVoci = TD.casellaUnisci([], [voceConf], 100);
+    ok(CO.confermeTutor().length === 1 && CO.confermeTutor()[0].clienteId === "cConf" && CO.confermeTutor()[0].stato === "confermato", "conferme: il tutor vede la conferma in attesa");
+    const esConf = CO.applicaConferma("cConf", voceConf.id, 1700000000100);
+    ok(esConf.ok && cConf.registro[0].confermaAllievo === "confermato" && esConf.voce.conferma.gestita === true && CO.confermeTutor().length === 0, "conferme: la conferma si riporta sull'appuntamento pianificato e sparisce dalle in attesa");
+    const voceRinvio = CO.voceDaConferma(CO.creaConferma(appA, "rinvio", "Non posso", 1700000000200));
+    cConf.casellaVoci = TD.casellaUnisci(cConf.casellaVoci, [voceRinvio], 100);
+    const esRinvio = CO.applicaConferma("cConf", voceRinvio.id, 1700000000300);
+    ok(esRinvio.ok && cConf.registro[0].rinvioRichiesto === true && cConf.registro[0].notaRinvio === "Non posso" && esRinvio.voce.conferma.esito.indexOf("rinvio") > 0, "conferme: la richiesta di rinvio si segna in agenda con il motivo");
+    const voceSenza = CO.voceDaConferma(CO.creaConferma({ id: "rAltro", data: "2019-01-01" }, "confermato", "", 1700000000400));
+    cConf.casellaVoci = TD.casellaUnisci(cConf.casellaVoci, [voceSenza], 100);
+    const esSenza = CO.applicaConferma("cConf", voceSenza.id, 1700000000500);
+    ok(esSenza.ok === false && esSenza.voce.conferma.gestita === true && esSenza.voce.conferma.esito.indexOf("non trovato") > 0, "conferme: se l'appuntamento non c'è la voce lo dice senza inventare");
+    TD.db.clienti = clientiConf;
+    const altroSrc = leggi("assets/js/views-altro.js");
+    ok(HTML_CONFERME_OK(), "conferme: aggancio completo fra app Allievo, casella, aiuto, agenda e avvio");
+    function HTML_CONFERME_OK() {
+      const initC = initSrc, aiutoC = aiutoSrc, casC = casSrc;
+      return altroSrc.includes("confermeTutor") && altroSrc.includes("applicaConferma") && altroSrc.includes("Metti in agenda") &&
+        allSrc.includes("#/correzione/") && allSrc.includes("cardHtml") &&
+        casC.includes("applicaTutte") && aiutoC.includes("applicaTutte") && initC.includes("TD.conferme.riprova") &&
+        html.includes("conferme.js?v=" + VER) && htmlA.includes("conferme.js?v=" + VER) && sw.includes("assets/js/conferme.js?v=" + VER) && swA.includes("../assets/js/conferme.js?v=" + VER);
+    }
+
+    /* 22. lettura ad alta voce passo per passo */
+    const gg = TD.GUIDE[0];
+    const gHtml = TD.guidaHtml(gg, false);
+    ok(gHtml.includes('data-passo="1"') && gHtml.includes('data-leggi-passo="1"') && gHtml.includes('data-leggi-passo="' + gg.passi.length + '"'), "lettura a passi: ogni passo ha data-passo e il pulsante Leggi questo passo");
+    const gSolo = TD.guidaHtml(gg, false, { passo: 2 });
+    ok(gSolo.includes('data-passo="2"') && !gSolo.includes("data-leggi-passo"), "lettura a passi: nel singolo passo non compaiono i pulsanti dell'elenco");
+    const guideSrc = leggi("assets/js/guide.js");
+    ok(guideSrc.includes("passo-attivo") && guideSrc.includes("segnaPasso") && guideSrc.includes('id="gFerma"') && guideSrc.includes("leggiPasso") && guideSrc.includes("data-leggi-passo") && guideSrc.includes("Leggi un passo alla volta"), "lettura a passi: evidenzia il passo attivo, legge un passo alla volta e ha Ferma");
+    ok(guideSrc.includes("TD.zitto") && guideSrc.includes("leggiPasso(attivo < g.passi.length ? attivo + 1 : 1)"), "lettura a passi: il pulsante principale avanza di un passo e si ferma a fine passo");
   }
   ok(JSON.parse(leggi("desktop/package.json")).version === VER, "desktop/package.json deve avere la versione " + VER);
 })().then(fine, (e) => { ok(false, "scambio: " + e.stack); fine(); });

@@ -188,14 +188,39 @@
   if (TD.archivioBloccato()) TD.mostraBloccoArchivio();
   else TD.render();
   if (TD.aiuto && typeof TD.aiuto.riprova === "function") { try { TD.aiuto.riprova(); } catch (e) {} }
+  if (TD.conferme && typeof TD.conferme.riprova === "function") { try { TD.conferme.riprova(); } catch (e) {} }
 
+  /* avviso «nuova versione pronta»: la nuova versione resta in attesa finché
+     non si tocca Aggiorna; poi il service worker attiva e la pagina si ricarica */
+  function mostraAvvisoVersione(reg, nw) {
+    if (document.getElementById("avvisoVersione")) return;
+    const box = document.createElement("div");
+    box.id = "avvisoVersione";
+    box.className = "note-box";
+    box.setAttribute("role", "status");
+    box.innerHTML = TD.icona("download") + '<div><strong>È pronta una nuova versione di Tutor Digitale</strong><br><span>Aggiorna per usare le ultime novità: i tuoi dati restano sul dispositivo.</span></div><div class="actions"><button class="btn btn-sm btn-primary" type="button" id="avvisoAggiorna">' + TD.icona("check") + 'Aggiorna</button><button class="btn btn-sm btn-ghost" type="button" id="avvisoChiudi">Dopo</button></div>';
+    document.body.appendChild(box);
+    const aggiorna = document.getElementById("avvisoAggiorna"), chiudi = document.getElementById("avvisoChiudi");
+    if (chiudi) chiudi.onclick = function () { box.remove(); };
+    if (aggiorna) aggiorna.onclick = function () {
+      aggiorna.disabled = true;
+      const tema = nw || reg.waiting;
+      if (tema && typeof tema.postMessage === "function") { try { tema.postMessage({ tipo: "aggiorna" }); } catch (e) {} }
+      const testo = box.querySelector("span"); if (testo) testo.textContent = "Aggiornamento in corso: fra un attimo la pagina si ricarica.";
+    };
+  }
   if ("serviceWorker" in navigator && location.protocol !== "file:") {
     window.addEventListener("load", function () {
+      const avevaController = !!navigator.serviceWorker.controller;
+      navigator.serviceWorker.addEventListener("controllerchange", function () {
+        if (avevaController) location.reload();
+      });
       navigator.serviceWorker.register("sw.js").then(function (reg) {
+        if (reg.waiting && navigator.serviceWorker.controller) mostraAvvisoVersione(reg, reg.waiting);
         reg.addEventListener("updatefound", function () {
           const nw = reg.installing;
           if (nw) nw.addEventListener("statechange", function () {
-            if (nw.state === "installed" && navigator.serviceWorker.controller && navigator.serviceWorker.controller.scriptURL === nw.scriptURL) TD.toast("È pronta una nuova versione: ricarica la pagina per usarla.");
+            if (nw.state === "installed" && navigator.serviceWorker.controller && navigator.serviceWorker.controller.scriptURL === nw.scriptURL) mostraAvvisoVersione(reg, nw);
           });
         });
       }).catch(function () {});

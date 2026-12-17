@@ -3,53 +3,57 @@
    Codice: © 2026 Danilo D'Auria · licenza MIT (vedi LICENSE)
    ========================================================================== */
 
-const VERSION = "td-v1.21.0";
+const VERSION = "td-v1.22.0";
 
 const ASSETS = [
   "./",
   "index.html",
   "schermo/index.html",
   "manifest.webmanifest",
-  "assets/css/styles.css?v=1.21.0",
+  "assets/css/styles.css?v=1.22.0",
   "assets/img/icon.svg",
   "assets/img/icon-192.png",
   "assets/img/icon-512.png",
   "assets/img/apple-touch-icon.png",
-  "assets/js/data-lezioni.js?v=1.21.0",
-  "assets/js/data-quiz.js?v=1.21.0",
-  "assets/js/data-documenti.js?v=1.21.0",
-  "assets/js/data-segni.js?v=1.21.0",
-  "assets/js/core.js?v=1.21.0",
-  "assets/js/pdf.js?v=1.21.0",
-  "assets/js/scambio.js?v=1.21.0",
-  "assets/js/backup-auto.js?v=1.21.0",
-  "assets/js/qr.js?v=1.21.0",
-  "assets/js/relay.js?v=1.21.0",
-  "assets/js/fattura.js?v=1.21.0",
-  "assets/js/guide.js?v=1.21.0",
-  "assets/js/ripasso.js?v=1.21.0",
-  "assets/js/views-percorsi.js?v=1.21.0",
-  "assets/js/views-editor.js?v=1.21.0",
-  "assets/js/aula.js?v=1.21.0",
-  "assets/js/schermo.js?v=1.21.0",
-  "assets/js/segni.js?v=1.21.0",
-  "assets/js/accessibilita.js?v=1.21.0",
-  "assets/js/sync.js?v=1.21.0",
-  "assets/js/casella.js?v=1.21.0",
-  "assets/js/aiuto.js?v=1.21.0",
-  "assets/js/assistente.js?v=1.21.0",
-  "assets/js/marchio.js?v=1.21.0",
-  "assets/js/remoto.js?v=1.21.0",
-  "assets/js/views-allievi.js?v=1.21.0",
-  "assets/js/views-lezioni.js?v=1.21.0",
-  "assets/js/views-quiz.js?v=1.21.0",
-  "assets/js/views-palestra.js?v=1.21.0",
-  "assets/js/views-clienti.js?v=1.21.0",
-  "assets/js/views-documenti.js?v=1.21.0",
-  "assets/js/views-altro.js?v=1.21.0",
-  "assets/js/views-lavoro.js?v=1.21.0",
-  "assets/js/cerca.js?v=1.21.0",
-  "assets/js/init.js?v=1.21.0",
+  "assets/js/data-lezioni.js?v=1.22.0",
+  "assets/js/data-quiz.js?v=1.22.0",
+  "assets/js/data-documenti.js?v=1.22.0",
+  "assets/js/data-segni.js?v=1.22.0",
+  "assets/js/core.js?v=1.22.0",
+  "assets/js/pdf.js?v=1.22.0",
+  "assets/js/scambio.js?v=1.22.0",
+  "assets/js/backup-auto.js?v=1.22.0",
+  "assets/js/qr.js?v=1.22.0",
+  "assets/js/relay.js?v=1.22.0",
+  "assets/js/fattura.js?v=1.22.0",
+  "assets/js/guide.js?v=1.22.0",
+  "assets/js/ripasso.js?v=1.22.0",
+  "assets/js/views-percorsi.js?v=1.22.0",
+  "assets/js/views-editor.js?v=1.22.0",
+  "assets/js/aula.js?v=1.22.0",
+  "assets/js/schermo.js?v=1.22.0",
+  "assets/js/segni.js?v=1.22.0",
+  "assets/js/accessibilita.js?v=1.22.0",
+  "assets/js/sync.js?v=1.22.0",
+  "assets/js/casella.js?v=1.22.0",
+  "assets/js/aiuto.js?v=1.22.0",
+  "assets/js/conferme.js?v=1.22.0",
+  "assets/js/firme.js?v=1.22.0",
+  "assets/js/avvisi.js?v=1.22.0",
+  "assets/js/corsi.js?v=1.22.0",
+  "assets/js/assistente.js?v=1.22.0",
+  "assets/js/marchio.js?v=1.22.0",
+  "assets/js/remoto.js?v=1.22.0",
+  "assets/js/views-allievi.js?v=1.22.0",
+  "assets/js/views-lezioni.js?v=1.22.0",
+  "assets/js/views-quiz.js?v=1.22.0",
+  "assets/js/views-palestra.js?v=1.22.0",
+  "assets/js/views-clienti.js?v=1.22.0",
+  "assets/js/views-documenti.js?v=1.22.0",
+  "assets/js/views-altro.js?v=1.22.0",
+  "assets/js/views-lavoro.js?v=1.22.0",
+  "assets/js/cerca.js?v=1.22.0",
+  "assets/js/init.js?v=1.22.0",
   "LICENSE",
   "LICENSE-CONTENT.md",
   "MARCHIO.md",
@@ -57,7 +61,12 @@ const ASSETS = [
 ];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: "reload" })))));
+});
+
+/* la nuova versione si attiva solo quando l'utente tocca «Aggiorna» */
+self.addEventListener("message", (e) => {
+  if (e.data && e.data.tipo === "aggiorna") self.skipWaiting();
 });
 
 self.addEventListener("activate", (e) => {

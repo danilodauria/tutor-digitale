@@ -257,20 +257,28 @@
       const giuste = esiti.filter(Boolean).length, tot = domande.length;
       const perc = Math.round(100 * giuste / tot);
       const cl = TD.cliente(o.cliente);
+      /* le domande sbagliate restano accanto al risultato: servono al ripasso mirato
+         nella scheda cliente e nell'app Allievo */
+      const sbagliate = domande.map(function (q, k) {
+        return !esiti[k] && TD.ripasso && TD.ripasso.sbagliateDaDomanda ? TD.ripasso.sbagliateDaDomanda(q, "") : null;
+      }).filter(Boolean);
       if (TD.MODO === "allievo") {
         TD.db.allenamenti = TD.db.allenamenti || [];
-        TD.db.allenamenti.push({ data: TD.oggi(), liv: o.liv, dev: o.dev, giuste: giuste, totale: tot, perc: perc });
+        TD.db.allenamenti.push({ data: TD.oggi(), liv: o.liv, dev: o.dev, giuste: giuste, totale: tot, perc: perc, sbagliate: sbagliate });
         TD.salva();
       }
       if (cl) {
         cl.quiz = cl.quiz || [];
-        cl.quiz.push({ id: TD.uid("q"), data: TD.oggi(), liv: o.liv, dev: o.dev, giuste: giuste, totale: tot, perc: perc });
+        cl.quiz.push({ id: TD.uid("q"), data: TD.oggi(), liv: o.liv, dev: o.dev, giuste: giuste, totale: tot, perc: perc, sbagliate: sbagliate });
         TD.salva();
       }
       const giudizio = perc >= 90 ? "Eccellente!" : perc >= 75 ? "Molto bene!" : perc >= 60 ? "Superato." : "Da ripassare con calma.";
+      const nomeRip = TD.MODO === "allievo" ? ((TD.db.allievo && TD.db.allievo.nome) || "") : (cl ? TD.nomeCliente(cl) : "");
+      const rip = TD.ripasso && TD.ripasso.perSbagliate ? TD.ripasso.perSbagliate(sbagliate, { nome: nomeRip, giuste: giuste, totale: tot }) : null;
       app.innerHTML = '<div class="wrap"><div class="card result"><div class="score" style="--p:' + perc + '"><strong>' + perc + "%</strong><span>" + giuste + " su " + tot + "</span></div>" +
         "<h1>" + E(giudizio) + "</h1>" + (cl ? '<p class="muted">Risultato salvato nella scheda di ' + E(TD.nomeCliente(cl)) + ".</p>" : "") +
         '<div class="actions"><button class="btn btn-primary" id="ancora">' + I("play") + 'Nuovo quiz (domande diverse)</button><a class="btn" href="#/quiz">Cambia impostazioni</a></div></div>' +
+        (rip && !rip.tuttoGiusto && TD.ripasso.bloccoHtml ? TD.ripasso.bloccoHtml(rip, { messaggio: false }) : "") +
         '<section class="block"><h2>Correzione</h2><ol class="review">' + domande.map(function (q, k) {
           return '<li class="' + (esiti[k] ? "ok" : "ko") + '"><span class="rv-mark">' + I(esiti[k] ? "check" : "x") + "</span><div><p><strong>" + E(q.testo) + "</strong>" + (q.proposta ? " — proposta: «" + E(q.proposta) + "»" : "") + "</p><p class=\"muted\">" + E(q.spiegazione || "") + "</p></div></li>";
         }).join("") + "</ol></section></div>";

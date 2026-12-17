@@ -21,18 +21,34 @@
     if (!v || typeof v !== "object" || !TD.idOk(v.id)) return null;
     const n = function (x) { x = Number(x); return isFinite(x) && x > 0 ? x : 0; };
     if (v.eliminata) return { id: v.id, eliminata: true, t: n(v.t) };
-    const tipo = ["nota", "password", "file", "aiuto"].indexOf(v.tipo) >= 0 ? v.tipo : "nota";
+    const tipo = ["nota", "password", "file", "aiuto", "conferma"].indexOf(v.tipo) >= 0 ? v.tipo : "nota";
     const o = { id: v.id, tipo: tipo, titolo: String(v.titolo || "").slice(0, 80), da: String(v.da || "").slice(0, 60), creato: n(v.creato), t: n(v.t), scade: n(v.scade) };
     if (tipo === "aiuto") {
       const a = v.aiuto && typeof v.aiuto === "object" ? v.aiuto : {};
       const passo = function (x) { x = Math.floor(Number(x)); return isFinite(x) && x > 0 ? Math.min(999, x) : 0; };
       o.titolo = String(v.titolo || "Richiesta di aiuto").slice(0, 100);
+      const risp = a.risposta && typeof a.risposta === "object" ? {
+        testo: String(a.risposta.testo || "").slice(0, 1000), da: String(a.risposta.da || "").slice(0, 60), quando: n(a.risposta.quando)
+      } : null;
       o.aiuto = {
         clienteId: String(a.clienteId || "").slice(0, 80), nome: String(a.nome || "").slice(0, 80),
         lezioneId: String(a.lezioneId || "").slice(0, 80), lezione: String(a.lezione || "").slice(0, 160),
         passo: passo(a.passo), passiTot: passo(a.passiTot),
         passoTesto: String(a.passoTesto || "").slice(0, 1000), messaggio: String(a.messaggio || "").slice(0, 1000),
-        stato: a.stato === "risolta" ? "risolta" : "aperta"
+        stato: a.stato === "risolta" ? "risolta" : (a.stato === "presa-in-carico" ? "presa-in-carico" : "aperta"),
+        risposta: risp && risp.testo ? risp : null
+      };
+      return o;
+    }
+    if (tipo === "conferma") {
+      const k = v.conferma && typeof v.conferma === "object" ? v.conferma : {};
+      const t = function (x, max) { return String(x == null ? "" : x).slice(0, max || 200); };
+      o.titolo = String(v.titolo || "Conferma di presenza").slice(0, 100);
+      o.conferma = {
+        clienteId: t(k.clienteId, 80), nome: t(k.nome, 80), appuntamentoId: t(k.appuntamentoId, 80),
+        data: /^\d{4}-\d{2}-\d{2}$/.test(String(k.data || "")) ? k.data : "", ora: t(k.ora, 5),
+        stato: k.stato === "rinvio" ? "rinvio" : "confermato", messaggio: t(k.messaggio, 500),
+        gestita: k.gestita === true, esito: t(k.esito, 120), quando: n(k.quando)
       };
       return o;
     }
@@ -77,6 +93,7 @@
         if (m.t !== "casella") return;
         const prima = JSON.stringify(s.voci());
         s.voci(TD.casellaUnisci(s.voci(), m.voci)); TD.salva();
+        if (TD.MODO !== "allievo" && s.cliente && TD.conferme && TD.conferme.applicaTutte) { try { TD.conferme.applicaTutte(s.cliente); } catch (e) {} }
         if (JSON.stringify(s.voci()) !== prima) { ridisegna(); if (m.nuova) TD.toast("Nuovo nella casella da " + (m.da || "l'altro")); }
       }, suStato: function (st) { if (st === "chiuso") { C.canale = null; C.stato = "fermo"; ridisegna(); } } });
       C.stato = "attivo"; ridisegna();
@@ -112,11 +129,11 @@
         '<p class="muted text-small">Consiglio: per le password scegli «1 ora» o «1 giorno». Chi le riceve le copia nel posto giusto e poi la casella le cancella da sola.</p></form>' +
       '<section class="card"><h2>' + I("layers") + "Nella casella (" + voci.length + ")</h2>" +
         (voci.length ? '<ul class="casella">' + voci.map(function (v) {
-          return '<li class="casella-voce"><div><strong>' + I(v.tipo === "password" ? "lock" : v.tipo === "file" ? "doc" : v.tipo === "aiuto" ? "alert" : "pen") + " " + E(v.titolo) + "</strong><small>da " + E(v.da) + " · " + E(quando(v.creato)) + (v.scade ? " · si cancella tra " + resto(v.scade) : "") + "</small>" +
-            (v.tipo === "password" ? '<p><code class="segreto" data-seg="' + E(v.id) + '">••••••••</code></p>' : v.tipo === "file" ? '<p class="text-small">' + E(v.file.nome) + " · " + Math.round(v.file.dati.length * 0.75 / 1024) + " kB</p>" : v.tipo === "aiuto" ? '<p class="muted text-small">Cliente: ' + E(v.aiuto.nome || v.da) + " · Passo " + E(v.aiuto.passo) + " di " + E(v.aiuto.passiTot) + '</p><p class="read"><strong>' + E(v.aiuto.lezione) + '</strong></p><p class="read">' + E(v.aiuto.passoTesto) + "</p>" + (v.aiuto.messaggio ? '<p class="read">' + E(v.aiuto.messaggio) + "</p>" : "") + (TD.MODO !== "allievo" ? '<p><a class="btn btn-sm btn-primary" href="#/remoto">' + I("screen") + "Assistenza a distanza</a></p>" : "") : '<p class="read">' + E(v.testo) + "</p>") +
+          return '<li class="casella-voce"><div><strong>' + I(v.tipo === "password" ? "lock" : v.tipo === "file" ? "doc" : v.tipo === "aiuto" ? "alert" : v.tipo === "conferma" ? "calendar" : "pen") + " " + E(v.titolo) + "</strong><small>da " + E(v.da) + " · " + E(quando(v.creato)) + (v.scade ? " · si cancella tra " + resto(v.scade) : "") + "</small>" +
+            (v.tipo === "password" ? '<p><code class="segreto" data-seg="' + E(v.id) + '">••••••••</code></p>' : v.tipo === "file" ? '<p class="text-small">' + E(v.file.nome) + " · " + Math.round(v.file.dati.length * 0.75 / 1024) + " kB</p>" : v.tipo === "aiuto" ? '<p class="muted text-small">Cliente: ' + E(v.aiuto.nome || v.da) + " · Passo " + E(v.aiuto.passo) + " di " + E(v.aiuto.passiTot) + (v.aiuto.stato === "presa-in-carico" ? ' · <span class="pill">Presa in carico</span>' : v.aiuto.stato === "risolta" ? ' · <span class="pill ok">Risolta</span>' : "") + '</p><p class="read"><strong>' + E(v.aiuto.lezione) + '</strong></p><p class="read">' + E(v.aiuto.passoTesto) + "</p>" + (v.aiuto.messaggio ? '<p class="read">' + E(v.aiuto.messaggio) + "</p>" : "") + (v.aiuto.risposta ? '<p class="read"><strong>Risposta del tutor:</strong> ' + E(v.aiuto.risposta.testo) + '</p><p class="muted text-small">' + E(v.aiuto.risposta.da) + " · " + E(quando(v.aiuto.risposta.quando)) + "</p>" : "") + (TD.MODO !== "allievo" ? '<p><a class="btn btn-sm btn-primary" href="#/remoto">' + I("screen") + "Assistenza a distanza</a></p>" : "") : v.tipo === "conferma" ? '<p class="read"><strong>' + (v.conferma.stato === "rinvio" ? "Chiede di rinviare" : "Conferma la presenza") + "</strong> · lezione del " + E(TD.dataIt(v.conferma.data)) + (v.conferma.ora ? " alle " + E(v.conferma.ora) : "") + "</p>" + (v.conferma.messaggio ? '<p class="read">' + E(v.conferma.messaggio) + "</p>" : "") + (v.conferma.gestita ? '<p class="muted text-small">' + E(v.conferma.esito || "Già in agenda") + "</p>" : "") : '<p class="read">' + E(v.testo) + "</p>") +
             '</div><div class="actions">' + (v.tipo === "password" ? '<button class="btn btn-sm" data-mostra="' + E(v.id) + '">' + I("eye") + 'Mostra</button><button class="btn btn-sm" data-copia="' + E(v.id) + '">' + I("copy") + "Copia</button>" : "") +
             (v.tipo === "file" ? '<a class="btn btn-sm" href="' + E(TD.urlDati(v.file.dati)) + '" download="' + E(v.file.nome) + '">' + I("download") + "Salva</a>" : "") +
-            (v.tipo === "aiuto" && TD.MODO === "allievo" ? '<span class="pill">' + I("clock") + "In attesa di risposta</span>" : "") +
+            (v.tipo === "aiuto" && TD.MODO === "allievo" ? (v.aiuto.risposta ? '<span class="pill ok">' + I("check") + "Risposta ricevuta</span>" : '<span class="pill">' + I("clock") + "In attesa di risposta</span>") : "") +
             '<button class="btn btn-sm btn-ghost" data-via="' + E(v.id) + '" aria-label="Cancella «' + E(v.titolo) + '»">' + I("trash") + "</button></div></li>";
         }).join("") + "</ul>" : '<p class="muted">La casella è vuota.</p>') +
         '<p class="muted text-small">Peso attuale: ' + Math.round(TD.casellaPeso(s.voci()) / 1024) + " kB su " + Math.round(MAX_TOTALE / 1024) + " kB.</p></section></div>" +
@@ -150,5 +167,9 @@
   }
 
   TD.rotta("/casella", function (app) { appEl = app; idCorrente = ""; const s = sede(""); disegna(); if (s) collega(s); });
-  TD.rotta("/casella/:id", function (app, p) { appEl = app; idCorrente = p.id; const s = sede(p.id); disegna(); if (s) collega(s); });
+  TD.rotta("/casella/:id", function (app, p) {
+    appEl = app; idCorrente = p.id; const s = sede(p.id);
+    if (s && TD.MODO !== "allievo" && s.cliente && TD.conferme && TD.conferme.applicaTutte) { try { TD.conferme.applicaTutte(s.cliente); } catch (e) {} }
+    disegna(); if (s) collega(s);
+  });
 })();

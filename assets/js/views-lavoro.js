@@ -131,6 +131,25 @@
 
     d.firme([{ etichetta: "Firma del docente", immagine: firmaDoc, nome: pr.nome }, { etichetta: c.tipo === "ente" ? "Visto del referente dell'ente" : "Firma dell'allievo", nome: c.tipo === "ente" ? (c.referente || "") : TD.nomeCliente(c) }]);
 
+    /* firme digitali raccolte dal telefono, incontro per incontro */
+    if (TD.firme) {
+      const imgs = opz.firmeImmagini || {};
+      inc.forEach(function (r) {
+        const lista = TD.firme.firmeDi(c, r);
+        if (!lista.length) return;
+        d.nuovaPagina();
+        d.h2("Firme digitali · " + TD.dataLunga(r.data) + (r.ora ? " · ore " + r.ora + "–" + fineOra(r.ora, r.durata) : ""));
+        d.piccolo((argomenti(r) || "") + " · " + TD.nomeCliente(c));
+        for (let i = 0; i < lista.length; i += 2) {
+          d.firme(lista.slice(i, i + 2).map(function (f) {
+            const im = imgs[r.id] && imgs[r.id][f.chiave];
+            const qd = TD.firme.dataFirma(f.quando);
+            return { etichetta: f.etichetta, immagine: im || null, nome: f.nome || (qd ? "Firmato il " + qd : "") };
+          }));
+        }
+      });
+    }
+
     /* fogli firme a mano, uno per incontro */
     if (opz.fogliFirme) inc.forEach(function (r) {
       d.nuovaPagina();
@@ -153,16 +172,32 @@
         '<label class="field"><span>Mese</span><input type="month" name="mese" value="' + ym + '"></label>' +
         '<div class="field"><span>Opzioni</span><label class="check"><input type="checkbox" name="fogli"> Fogli firme a mano, uno per incontro</label><label class="check"><input type="checkbox" name="pian"> Includi gli incontri pianificati</label></div></div>' +
         '<div class="actions"><button class="btn btn-primary" type="button" id="pdfP">' + I("download") + 'Scarica il PDF</button><button class="btn" type="button" id="stP">' + I("print") + 'Stampa</button><button class="btn" type="button" id="csvP">' + I("download") + "Tabella per Excel (.csv)</button></div></form>" +
+        '<div id="firmeCardWrap"></div>' +
         '<section class="card"><h2>Anteprima</h2><p class="muted text-small" id="riassP"></p><div class="doc-preview land" id="prevP"></div></section>' : "") + "</div>";
     if (!c) return;
     const f = document.getElementById("fpres");
     function opz() { const o = TD.form(f); return { cliente: TD.cliente(o.cliente), mese: o.mese || ym, fogliFirme: !!o.fogli, pianificati: !!o.pian }; }
-    function costruisci() { const o = opz(); return TD.immagine(TD.db.profilo.firma).then(function (fd) { return TD.pdfPresenze(o.cliente, o.mese, o, fd); }); }
+    function costruisci() {
+      const o = opz();
+      return TD.immagine(TD.db.profilo.firma).then(async function (fd) {
+        if (TD.firme && TD.firme.immaginiPerPdf) { try { o.firmeImmagini = await TD.firme.immaginiPerPdf(o.cliente, o.mese, o.pianificati); } catch (e) {} }
+        return TD.pdfPresenze(o.cliente, o.mese, o, fd);
+      });
+    }
+    function disegnaFirme() {
+      const box = document.getElementById("firmeCardWrap"); if (!box || !TD.firme) return;
+      const o = opz(); const inc = TD.incontriDelMese(o.cliente, o.mese, false);
+      if (TD.firme.chiudiSessione) TD.firme.chiudiSessione();
+      box.innerHTML = TD.firme.tutorCard(o.cliente, inc);
+      TD.firme.collegaTutor(o.cliente, inc);
+    }
     function aggiorna() {
       const o = opz(); const inc = TD.incontriDelMese(o.cliente, o.mese, o.pianificati);
       document.getElementById("riassP").textContent = inc.length + " incontri in " + nomeMese(o.mese) + " · " + partecipanti(o.cliente).length + " partecipanti";
+      disegnaFirme();
       costruisci().then(function (pg) { TD.anteprima(document.getElementById("prevP"), pg); });
     }
+    app._cleanup = function () { if (TD.firme && TD.firme.chiudiSessione) TD.firme.chiudiSessione(); };
     f.addEventListener("change", aggiorna); aggiorna();
     document.getElementById("pdfP").onclick = function () { const o = opz(); costruisci().then(function (pg) { TD.scaricaPdf(pg, "presenze-" + TD.nomeFile(TD.nomeCliente(o.cliente)) + "-" + o.mese + ".pdf", { titolo: "Registro presenze " + nomeMese(o.mese) }); }); };
     document.getElementById("stP").onclick = function () { costruisci().then(TD.stampa); };

@@ -136,8 +136,13 @@
     const recenti = tutte.filter(function (x) { return x.r.stato !== "pianificata"; }).sort(function (a, b) { return (b.r.data + (b.r.ora || "")).localeCompare(a.r.data + (a.r.ora || "")); }).slice(0, 15);
     const scadute = tutte.filter(function (x) { return x.r.stato === "pianificata" && x.r.data < oggi; });
     const attivo = TD.clienteAttivo();
+    const conferme = TD.conferme && TD.conferme.confermeTutor ? TD.conferme.confermeTutor() : [];
     app.innerHTML = TD.intest("Agenda", "Appuntamenti pianificati e lezioni svolte. Esporta nel calendario del telefono con un file .ics.") +
-      '<div class="wrap"><div class="grid-2">' +
+      '<div class="wrap">' +
+      (conferme.length ? '<section class="card" id="confermeAgenda"><h2>' + I("calendar") + "Conferme dall'app Allievo (" + conferme.length + ")</h2><p class=\"muted text-small\">Gli allievi hanno confermato o chiesto di rinviare la prossima lezione. Tocca «Metti in agenda» per riportare l'esito sull'appuntamento.</p><ul class=\"reg-list\">" + conferme.map(function (c) {
+        return '<li><span class="when"><strong>' + E(TD.dataIt(c.data)) + "</strong>" + E(c.ora || "") + "</span><span>" + E(c.nome) + " · " + E(c.cliente) + "<small>" + (c.stato === "rinvio" ? "Chiede di rinviare" : "Conferma la presenza") + (c.messaggio ? " — " + E(c.messaggio) : "") + '</small></span><button class="btn btn-sm btn-primary" type="button" data-conferma-cl="' + E(c.clienteId) + '" data-conferma-v="' + E(c.id) + '">' + I("check") + "Metti in agenda</button></li>";
+      }).join("") + "</ul></section>" : "") +
+      '<div class="grid-2">' +
         '<form class="card form" id="fa"><h2>Nuovo appuntamento</h2>' +
           '<label class="field"><span>Cliente</span><select name="cliente" required>' + TD.opzioniClienti(attivo ? attivo.id : "") + "</select></label>" +
           '<div class="grid-3"><label class="field"><span>Data</span><input name="data" type="date" value="' + oggi + '"></label><label class="field"><span>Ora</span><input name="ora" type="time" value="10:00"></label><label class="field"><span>Minuti</span><input name="durata" type="number" value="60"></label></div>' +
@@ -148,8 +153,16 @@
           (scadute.length ? '<h3>Da aggiornare</h3><p class="muted text-small">Appuntamenti passati ancora «pianificati»: aprili e segnali come svolti.</p><ul class="reg-list">' + scadute.map(riga).join("") + "</ul>" : "") + "</section>" +
       '</div><section class="card"><h2>Ultime lezioni svolte</h2>' + (recenti.length ? '<ul class="reg-list">' + recenti.map(riga).join("") + "</ul>" : '<p class="muted">Ancora nessuna lezione registrata.</p>') + "</section></div>";
     function riga(x) {
-      return '<li class="' + (x.r.stato === "pianificata" ? "plan" : "") + '"><a href="#/cliente/' + x.c.id + "?tab=registro&r=" + x.r.id + '"><span class="when"><strong>' + E(TD.dataIt(x.r.data)) + "</strong>" + E(x.r.ora || "") + "</span><span>" + E(TD.nomeCliente(x.c)) + "<small>" + E(((x.r.argomenti || []).map(function (id) { const l = TD.lezione(id); return l ? l.titolo : ""; }).join(" · ")) || x.r.note || x.r.luogo || "") + "</small></span>" + I("arrow") + "</a></li>";
+      const esito = x.r.stato === "pianificata" ? (x.r.rinvioRichiesto ? ' <span class="pill warn">' + I("clock") + "Chiede di rinviare</span>" : (x.r.confermaAllievo === "confermato" ? ' <span class="pill ok">' + I("check") + "Confermato</span>" : "")) : "";
+      return '<li class="' + (x.r.stato === "pianificata" ? "plan" : "") + '"><a href="#/cliente/' + x.c.id + "?tab=registro&r=" + x.r.id + '"><span class="when"><strong>' + E(TD.dataIt(x.r.data)) + "</strong>" + E(x.r.ora || "") + "</span><span>" + E(TD.nomeCliente(x.c)) + "<small>" + E(((x.r.argomenti || []).map(function (id) { const l = TD.lezione(id); return l ? l.titolo : ""; }).join(" · ")) || x.r.note || x.r.luogo || "") + "</small>" + esito + "</span>" + I("arrow") + "</a></li>";
     }
+    app.querySelectorAll("[data-conferma-cl]").forEach(function (b) {
+      b.onclick = function () {
+        const es = TD.conferme.applicaConferma(b.dataset.confermaCl, b.dataset.confermaV, Date.now());
+        if (es && es.ok) { TD.toast(es.stato === "rinvio" ? "Richiesta di rinvio riportata nell'agenda." : "Presenza confermata riportata nell'agenda."); TD.render(); }
+        else TD.toast((es && es.voce && es.voce.conferma && es.voce.conferma.esito) || "Non trovo l'appuntamento in agenda.");
+      };
+    });
     const f = document.getElementById("fa");
     f.onsubmit = function (e) {
       e.preventDefault(); const o = TD.form(f); const c = TD.cliente(o.cliente);

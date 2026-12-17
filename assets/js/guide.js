@@ -558,10 +558,19 @@
     return '<div class="guida' + (compatta ? " compatta" : "") + (solo ? " guida-solo" : "") + '"><h3>' + (compatta ? '<a href="#/guida/' + g.id + '">' + E(g.titolo) + "</a>" : E(g.titolo)) + ' <span class="pill">' + E(g.dispositivo) + '</span></h3><ol class="guida-passi">' +
       passi.map(function (x, i) {
         const n = solo || i + 1;
-        return "<li>" + TD.svgPasso(x[0], x[1], n, { etichetta: "Passo " + n + ": " + x[2] }) + "<p><strong>" + n + ".</strong> " + E(x[2]) + "</p>" +
-          (!compatta && !solo ? '<a class="btn btn-sm btn-ghost passo-link" href="' + E(TD.linkPasso(g.id, n)) + '">' + I("eye") + "Solo questo passo</a>" : "") + "</li>";
+        return '<li' + ((!compatta || solo) ? ' data-passo="' + n + '"' : "") + ">" + TD.svgPasso(x[0], x[1], n, { etichetta: "Passo " + n + ": " + x[2] }) + "<p><strong>" + n + ".</strong> " + E(x[2]) + "</p>" +
+          (!compatta && !solo ? '<a class="btn btn-sm btn-ghost passo-link" href="' + E(TD.linkPasso(g.id, n)) + '">' + I("eye") + "Solo questo passo</a>" + '<button class="btn btn-sm btn-ghost" type="button" data-leggi-passo="' + n + '">' + I("speaker") + "Leggi questo passo</button>" : "") + "</li>";
       }).join("") + "</ol></div>";
   };
+  /* evidenzia il passo che si sta leggendo ad alta voce */
+  function segnaPasso(radice, n) {
+    if (!radice) return;
+    radice.querySelectorAll(".guida-passi li[data-passo]").forEach(function (li) {
+      const attivo = Number(li.getAttribute("data-passo")) === Number(n);
+      li.classList.toggle("passo-attivo", attivo);
+      if (attivo && li.scrollIntoView) { try { li.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) {} }
+    });
+  }
 
   /* PDF della guida: i disegni SVG diventano immagini sul foglio */
   function immagineSvg(svg) {
@@ -717,11 +726,22 @@
   TD.rotta("/guida/:id", function (app, par) {
     const g = TD.guida(par.id); if (!g) { TD.vai("#/guide"); return; }
     app.innerHTML = TD.intest(E(g.titolo), E(g.dispositivo) + " · " + g.passi.length + " passi. Le scritte possono cambiare leggermente da un modello all'altro.",
-      '<div class="actions"><a class="btn btn-ghost" href="#/guide">' + I("back") + 'Tutte le guide</a><button class="btn" id="gPdf">' + I("download") + 'PDF da stampare</button><button class="btn" id="gLeggi">' + I("speaker") + "Leggi ad alta voce</button></div>") +
+      '<div class="actions"><a class="btn btn-ghost" href="#/guide">' + I("back") + 'Tutte le guide</a><button class="btn" id="gPdf">' + I("download") + 'PDF da stampare</button><button class="btn" id="gLeggi">' + I("speaker") + 'Leggi un passo alla volta</button><button class="btn" id="gFerma">' + I("x") + "Ferma la lettura</button></div>") +
       '<div class="wrap">' + TD.guidaHtml(g, false) +
       (g.lezioni.length ? '<p class="muted">Lezioni collegate: ' + g.lezioni.map(function (id) { const l = TD.lezione(id); return l ? '<a href="#/lezione/' + id + '">' + E(l.titolo) + "</a>" : ""; }).filter(Boolean).join(" · ") + "</p>" : "") + "</div>";
+    let attivo = 0;
+    function leggiPasso(n) {
+      const num = Number(n);
+      const x = g.passi[num - 1]; if (!x) return;
+      attivo = num;
+      segnaPasso(app, num);
+      TD.leggi("Passo " + num + " di " + g.passi.length + ". " + x[2]);
+    }
     document.getElementById("gPdf").onclick = function () { TD.pdfGuida(g).then(function (pg) { TD.scaricaPdf(pg, "guida-" + g.id.replace(/^g-/, "") + ".pdf", { titolo: g.titolo }); }); };
-    document.getElementById("gLeggi").onclick = function () { TD.leggi(g.titolo + ". " + g.passi.map(function (x, i) { return "Passo " + (i + 1) + ". " + x[2]; }).join(" ")); };
+    /* un passo alla volta: ogni clic legge il passo successivo e si ferma a fine passo */
+    document.getElementById("gLeggi").onclick = function () { leggiPasso(attivo < g.passi.length ? attivo + 1 : 1); };
+    document.getElementById("gFerma").onclick = function () { if (TD.zitto) TD.zitto(); attivo = 0; segnaPasso(app, 0); TD.toast("Lettura fermata."); };
+    app.querySelectorAll("[data-leggi-passo]").forEach(function (b) { b.onclick = function () { leggiPasso(Number(b.dataset.leggiPasso)); }; });
   });
 
   TD.rotta("/guida/:id/:passo", function (app, par) {
@@ -735,12 +755,14 @@
       '<div class="actions">' +
         (n > 1 ? '<a class="btn" href="' + E(TD.linkPasso(g.id, n - 1)) + '">' + I("back") + "Passo " + (n - 1) + "</a>" : "") +
         '<button class="btn btn-primary" type="button" id="gLeggiUno">' + I("speaker") + "Leggi questo passo</button>" +
+        '<button class="btn" type="button" id="gFerma">' + I("x") + "Ferma la lettura</button>" +
         (n < g.passi.length ? '<a class="btn" href="' + E(TD.linkPasso(g.id, n + 1)) + '">Passo ' + (n + 1) + I("arrow") + "</a>" : "") +
       "</div>" +
       '<p class="muted">Sei nella guida completa: <a href="#/guida/' + g.id + '">' + E(g.titolo) + "</a>.</p></div>";
     document.getElementById("gCopia").onclick = function () {
       TD.scambio.copia(location.href.split("#")[0] + TD.linkPasso(g.id, n)).then(function (ok) { TD.toast(ok ? "Link del passo copiato." : "Copia non riuscita."); });
     };
-    document.getElementById("gLeggiUno").onclick = function () { TD.leggi("Passo " + n + ". " + x[2]); };
+    document.getElementById("gLeggiUno").onclick = function () { segnaPasso(app, n); TD.leggi("Passo " + n + " di " + g.passi.length + ". " + x[2]); };
+    document.getElementById("gFerma").onclick = function () { if (TD.zitto) TD.zitto(); segnaPasso(app, 0); TD.toast("Lettura fermata."); };
   });
 })();

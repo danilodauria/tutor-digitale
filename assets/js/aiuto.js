@@ -132,11 +132,49 @@
           id: v.id, clienteId: c.id, cliente: TD.nomeCliente(c), nome: v.aiuto.nome || v.da || TD.nomeCliente(c),
           lezioneId: v.aiuto.lezioneId || "", lezione: v.aiuto.lezione || "", passo: v.aiuto.passo || 0,
           passiTot: v.aiuto.passiTot || 0, passoTesto: v.aiuto.passoTesto || "", messaggio: v.aiuto.messaggio || "",
+          stato: v.aiuto.stato === "presa-in-carico" ? "presa-in-carico" : "aperta", risposta: v.aiuto.risposta || null,
           creato: v.creato || 0
         });
       });
     });
     return out.sort(function (a, b) { return (b.creato || 0) - (a.creato || 0); });
+  }
+
+  /* presa in carico e risposta breve: la voce aggiornata resta nella casella
+     cifrata del cliente, così l'allievo la legge nella sua app */
+  function aggiornaRichiesta(clienteId, id, cambia) {
+    const c = TD.cliente(clienteId);
+    if (!c || !Array.isArray(c.casellaVoci)) return null;
+    const v = c.casellaVoci.find(function (x) { return x && x.id === id && x.tipo === "aiuto" && x.aiuto; });
+    if (!v) return null;
+    cambia(v.aiuto);
+    v.t = Date.now();
+    c.casellaVoci = TD.casellaUnisci(c.casellaVoci, [v]);
+    TD.salva();
+    return v;
+  }
+  function prendiInCarico(clienteId, id) {
+    return aggiornaRichiesta(clienteId, id, function (a) { if (a.stato !== "risolta") a.stato = "presa-in-carico"; });
+  }
+  function rispondi(clienteId, id, testoRisposta, da) {
+    const t = testo(testoRisposta, MAX_TESTO);
+    if (!t) return null;
+    return aggiornaRichiesta(clienteId, id, function (a) {
+      a.stato = "risolta";
+      a.risposta = { testo: t, da: testo(da || (TD.db.profilo && TD.db.profilo.nome) || "Tutor", 60), quando: Date.now() };
+    });
+  }
+  async function pubblicaCasella(c) {
+    if (!c || !c.casella) return { ok: false, messaggio: "casella" };
+    if (typeof navigator !== "undefined" && navigator.onLine === false) return { ok: false, offline: true };
+    let canale = null;
+    try {
+      canale = await TD.relay.collega({ stanza: c.casella.stanza + "-casella", chiave: c.casella.chiave, accettaVecchi: true, suMessaggio: function () {}, suStato: function () {} });
+      if (!canale || typeof canale.invia !== "function") throw new Error("Canale non disponibile.");
+      const inviato = await canale.invia({ t: "casella", voci: c.casellaVoci || [], da: (TD.db.profilo && TD.db.profilo.nome) || "Tutor", nuova: true }, { trattieni: true });
+      return { ok: !!inviato };
+    } catch (e) { return { ok: false, messaggio: e && e.message ? e.message : "Invio non riuscito." }; }
+    finally { try { if (canale && typeof canale.chiudi === "function") canale.chiudi(); } catch (e) {} }
   }
 
   /* ------------------------------------------------------------ dialogo nell'app Allievo */
@@ -212,13 +250,42 @@
       return '<div class="card empty"><p>Nessuna richiesta di aiuto.</p><p class="muted text-small">Le richieste arrivano quando l\'allievo ha attivato l\'app con il kit del tutor e tocca «Chiedi aiuto» su un passo. Se l\'allievo non ha ancora un profilo o è offline, la richiesta non arriva qui: resta nella sua app.</p></div>';
     }
     return '<section class="card"><h2>' + I("alert") + "Richieste (" + lista.length + ")</h2>" + lista.map(function (r) {
-      return '<article class="casella-voce"><div><strong>' + E(r.nome || r.cliente) + " · " + E(r.lezione) + "</strong>" +
+      const stato = r.stato === "presa-in-carico" ? '<span class="pill">' + I("clock") + "Presa in carico</span>" : '<span class="pill warn">' + I("alert") + "Da leggere</span>";
+      return '<article class="casella-voce"><div><strong>' + E(r.nome || r.cliente) + " · " + E(r.lezione) + "</strong> " + stato +
         '<small>Cliente: ' + E(r.cliente) + " · Passo " + E(r.passo) + " di " + E(r.passiTot) + " · " + E(quando(r.creato)) + "</small>" +
         '<p class="read"><strong>Passo:</strong> ' + E(r.passoTesto) + "</p>" +
         (r.messaggio ? '<p class="read">' + E(r.messaggio) + "</p>" : "") +
+        (r.risposta ? '<p class="read"><strong>Risposta inviata:</strong> ' + E(r.risposta.testo) + "</p>" : "") +
         '<div class="actions"><a class="btn btn-sm btn-primary" href="#/casella/' + E(r.clienteId) + '">' + I("lock") + "Apri la casella</a>" +
-        '<a class="btn btn-sm" href="#/remoto">' + I("screen") + "Assistenza a distanza</a></div></div></article>";
+        '<a class="btn btn-sm" href="#/remoto">' + I("screen") + "Assistenza a distanza</a>" +
+        (r.stato !== "presa-in-carico" ? '<button class="btn btn-sm" type="button" data-prendi="' + E(r.id) + '" data-cliente="' + E(r.clienteId) + '">' + I("hand") + "Prendi in carico</button>" : "") + "</div>" +
+        (!r.risposta ? '<form class="form" data-rispondi-form="' + E(r.id) + '" data-cliente="' + E(r.clienteId) + '"><label class="field"><span>Risposta breve per ' + E(r.nome || r.cliente) + '</span><textarea rows="2" maxlength="1000" placeholder="Es. Prova a toccare il pulsante in alto a destra…"></textarea></label><div class="actions"><button class="btn btn-sm btn-primary" type="submit">' + I("upload") + "Invia la risposta</button></div></form>" : "") +
+        "</div></article>";
     }).join("") + "</section>";
+  }
+  /* collega i pulsanti dell'elenco del tutor: prendi in carico e rispondi */
+  function collegaElenco(aggiorna) {
+    const cont = document.getElementById("aiutiElenco"); if (!cont) return;
+    cont.querySelectorAll("[data-prendi]").forEach(function (b) {
+      b.onclick = function () {
+        const v = prendiInCarico(b.dataset.cliente, b.dataset.prendi);
+        if (v) { TD.toast("Richiesta presa in carico."); if (aggiorna) aggiorna(); }
+      };
+    });
+    cont.querySelectorAll("[data-rispondi-form]").forEach(function (f) {
+      f.onsubmit = async function (e) {
+        e.preventDefault();
+        const ta = f.querySelector("textarea"), t = ta ? ta.value.trim() : "";
+        if (!t) { TD.toast("Scrivi una risposta breve per l'allievo."); return; }
+        const cid = f.dataset.cliente, id = f.dataset.rispondiForm;
+        const v = rispondi(cid, id, t, (TD.db.profilo && TD.db.profilo.nome) || "Tutor");
+        if (!v) { TD.toast("Richiesta non trovata."); return; }
+        const bottone = f.querySelector('button[type="submit"]'); if (bottone) bottone.disabled = true;
+        const es = await pubblicaCasella(TD.cliente(cid));
+        TD.toast(es.ok ? "Risposta inviata: l'allievo la trova nella sua casella." : (es.offline ? "Risposta salvata, ma sei offline: partirà quando torna Internet." : "Risposta salvata, ma non è partita ora: riprova quando c'è Internet."));
+        if (aggiorna) aggiorna();
+      };
+    });
   }
   if (TD.MODO !== "allievo") {
     TD.rotta("/aiuti", function (app) {
@@ -226,10 +293,11 @@
       app.innerHTML = TD.intest("Richieste di aiuto", "Le richieste che arrivano dall'app Allievo, con cliente, lezione e passo. Si aggiornano mentre questa pagina è aperta.") +
         '<div class="wrap"><p id="aiutiStato" class="muted text-small">' + (navigator.onLine === false ? "Sei offline: vedi le richieste già ricevute." : caselle.length ? "Collegamento alle caselle dei clienti…" : "Nessun cliente ha ancora una casella condivisa: crea un kit per un allievo.") + "</p>" +
         '<div id="aiutiElenco">' + elencoTutor() + "</div>" +
-        '<p class="muted text-small">Le richieste sono salvate solo sul tuo dispositivo, dentro la casella cifrata del cliente. Per rispondere apri la casella del cliente o avvia l\'assistenza a distanza.</p></div>';
+        '<p class="muted text-small">Le richieste sono salvate solo sul tuo dispositivo, dentro la casella cifrata del cliente. Puoi prendere in carico la richiesta e mandare una risposta breve: arriva nella casella dell\'allievo come messaggio cifrato. Per parlare a voce usa l\'assistenza a distanza.</p></div>';
       const canali = [];
       let vivo = true;
-      function aggiorna() { const el = document.getElementById("aiutiElenco"); if (el && vivo) el.innerHTML = elencoTutor(); }
+      function aggiorna() { const el = document.getElementById("aiutiElenco"); if (el && vivo) { el.innerHTML = elencoTutor(); collegaElenco(aggiorna); } }
+      collegaElenco(aggiorna);
       function chiudiCanali() { vivo = false; canali.forEach(function (c) { try { c.chiudi(); } catch (e) {} }); canali.length = 0; }
       app._cleanup = chiudiCanali;
       if (navigator.onLine === false) return;
@@ -239,6 +307,7 @@
           suMessaggio: function (m) {
             if (!m || m.t !== "casella") return;
             c.casellaVoci = TD.casellaUnisci(c.casellaVoci || [], m.voci || []);
+            if (TD.conferme && TD.conferme.applicaTutte) { try { TD.conferme.applicaTutte(c); } catch (e) {} }
             TD.salva(); aggiorna();
           },
           suStato: function (st) {
@@ -259,6 +328,9 @@
     invia: invia,
     riprova: riprova,
     richiesteTutor: richiesteTutor,
+    prendiInCarico: prendiInCarico,
+    rispondi: rispondi,
+    pubblicaCasella: pubblicaCasella,
     chiedi: chiedi
   };
 })();

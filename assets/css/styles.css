@@ -832,3 +832,6 @@ body.archivio-bloccato { overflow: hidden; }
 .blocco-archivio .modal-box { width: min(460px, 100%); margin: 0; }
 .blocco-archivio h1 { display: flex; align-items: center; gap: .5rem; font-size: 1.5rem; }
 .blocco-archivio .ico { width: 1.4em; height: 1.4em; }
+
+/* lettura ad alta voce passo per passo delle guide */
+.guida-passi li.passo-attivo { outline: 3px solid #f59e0b; outline-offset: 6px; border-radius: 12px; background: #fffbeb; }

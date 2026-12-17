@@ -122,6 +122,13 @@
         if (TD.applicaPersonali) TD.applicaPersonali();
       }
       if (Array.isArray(p.dati.attestati)) d.attestati = TD.scambio.unisciAttestati(p.dati.attestati, d.attestati);
+      if (Array.isArray(p.dati.appuntamenti)) {
+        d.appuntamenti = p.dati.appuntamenti.slice(0, 12).map(function (a) {
+          if (!a || typeof a !== "object" || !/^\d{4}-\d{2}-\d{2}$/.test(String(a.data || ""))) return null;
+          return { id: String(a.id || "").slice(0, 80), data: a.data, ora: String(a.ora || "").slice(0, 5), durata: Number(a.durata) || 60,
+            luogo: String(a.luogo || "").slice(0, 120), argomenti: (Array.isArray(a.argomenti) ? a.argomenti : []).map(function (x) { return String(x || "").slice(0, 120); }).filter(Boolean).slice(0, 8) };
+        }).filter(Boolean);
+      }
       const k = p.dati.consegna;
       d.consegne = (d.consegne || []).filter(function (x) { return x.id !== k.id; });
       d.consegne.push(Object.assign({ risposte: {}, statoCompiti: {}, inviata: false, correzione: null, ricevuta: new Date().toISOString() }, k));
@@ -188,6 +195,7 @@
         (TD.scadenze().length ? '<section class="card"><div class="block-head"><h2>' + I("clock") + 'Scadenze</h2><a href="#/compiti">Vai ai compiti ' + I("arrow") + "</a></div>" + listaScadenze(TD.scadenze().slice(0, 4)) +
           (!(d.impostazioni || {}).avvisi && typeof Notification !== "undefined" ? '<div class="actions"><button class="btn btn-sm" id="attAvvisi">' + I("alert") + "Avvisami il giorno prima</button></div>" : "") + "</section>" : "") +
         (nuoveCorr.length ? '<a class="note-box ok-box" href="#/correzione/' + E(nuoveCorr[0].id) + '">' + I("award") + "<div><strong>È arrivata la correzione dei compiti del " + E(TD.dataIt(nuoveCorr[0].data)) + "</strong><br>Tocca per vedere com'è andata.</div></a>" : "") +
+        (TD.conferme && TD.conferme.cardHtml ? TD.conferme.cardHtml(d) : "") +
         '<section class="tiles">' +
           tile("#/compiti", "pen", "Compiti", nc ? nc + " da fare" : "Tutto fatto") +
           tile("#/percorsi", "book", "Lezioni", "Ripassa quando vuoi") +
@@ -246,6 +254,7 @@
     if (ae) ae.onclick = function () { db().impostazioni.essenziale = true; TD.salva(); TD.render(); };
     const mt = document.getElementById("mostraTutto");
     if (mt) mt.onclick = function () { db().impostazioni.essenziale = false; TD.salva(); TD.render(); };
+    if (TD.conferme && TD.conferme.collegaCard) TD.conferme.collegaCard();
     TD.controllaAvvisi();
   }
   function tile(h, ic, t, d) { return '<a class="tile" href="' + h + '"><span class="tile-ico">' + I(ic) + "</span><strong>" + E(t) + "</strong><small>" + E(d) + "</small></a>"; }
@@ -448,6 +457,7 @@
         (c.compiti || []).filter(function (x) { return x.esito; }).map(function (x) { return "<li><span class=\"check\">" + I(x.esito === "approvato" ? "check" : "x") + "<span>" + E(x.testo || "") + '<small class="' + (x.esito === "approvato" ? "esito-ok" : "esito-ko") + '">' + (x.esito === "approvato" ? "Approvato" : "Da rifare: lo ritroverai nei prossimi compiti") + "</small>" + (x.nota ? "<small>" + E(x.nota) + "</small>" : "") + "</span></span></li>"; }).join("") +
         (c.allegati || []).map(function (a) { return "<li><span class=\"check\">" + I(a.esito === "approvato" ? "check" : "x") + "<span>Foto «" + E(a.nome) + '»<small class="' + (a.esito === "approvato" ? "esito-ok" : "esito-ko") + '">' + (a.esito === "approvato" ? "Approvata" : "Da rifare") + "</small>" + (a.nota ? "<small>" + E(a.nota) + "</small>" : "") + "</span></span></li>"; }).join("") +
         "</ul></section>" : "") +
+      (e && TD.ripasso && TD.ripasso.perQuiz ? TD.ripasso.bloccoHtml(TD.ripasso.perQuiz(k.quiz, e, (db().allievo && db().allievo.nome) || ""), { messaggio: false }) : "") +
       (e ? '<section class="block"><h2>Domanda per domanda</h2><ol class="review">' + e.dettagli.map(function (x) {
         return '<li class="' + (x.ok ? "ok" : "ko") + '"><span class="rv-mark">' + I(x.ok ? "check" : "x") + "</span><div><p><strong>" + E(x.testo) + "</strong>" + (x.proposta ? " — «" + E(x.proposta) + "»" : "") + "</p><p>La tua risposta: " + E(x.data || "—") + "</p>" + (x.ok ? "" : "<p>Giusta: <strong>" + E(x.giusta) + "</strong></p>") + '<p class="muted">' + E(x.spiegazione) + "</p></div></li>";
       }).join("") + "</ol></section>" : "") +

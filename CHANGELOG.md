@@ -1,5 +1,18 @@
 # Versioni
 
+## 1.22.0 · 17 dicembre 2026
+
+- **Avvisi in home del tutor**: una scheda **Avvisi** raccoglie in un unico punto le richieste di aiuto da leggere, le correzioni pronte da rimandare, le conferme di presenza da mettere in agenda e il backup in ritardo o mai fatto, con il link alla pagina giusta. Nuovo modulo `avvisi.js`.
+- **Avviso «nuova versione pronta» con Aggiorna**: il service worker resta in attesa; in pagina compare il banner con **Aggiorna** e **Dopo**. Aggiorna chiede al worker in attesa di attivarsi e la pagina si ricarica una sola volta al cambio di controller. Funziona in tutor e nell'app Allievo.
+- **Foglio firme digitale nel registro presenze**: dal registro presenze il tutor apre una raccolta firme con QR e sessione cifrata usa e getta. L'allievo la apre nell'app (`#/firma?s=&k=&b=`), sceglie chi firma e firma col dito. Le firme entrano nell'incontro (`r.firme[pid]`, `r.firmaReferente`, `r.firmeLibere`) e il PDF delle presenze aggiunge le pagine **Firme digitali** con `d.firme([...])`. Nuovo modulo `firme.js`.
+- **Presa in carico e risposta alle richieste di aiuto**: in **Richieste di aiuto** il tutor può prendere in carico una richiesta e inviare una risposta breve; la risposta viaggia cifrata nella casella del cliente e l'allievo la legge nella sua casella come «Risposta del tutor», con «Risposta ricevuta».
+- **Ripasso mirato per tutti i quiz e nell'app Allievo**: quiz in aula, dal telefono, scheda cliente e Allenamento salvano le domande sbagliate con la chiave; il risultato del quiz, la correzione nell'app Allievo e la scheda cliente mostrano le lezioni collegate. `ripasso.js` ora è condiviso con l'app Allievo.
+- **Presenze automatiche dal quiz di gruppo**: nella schermata finale del quiz di gruppo un pulsante segna presenti i partecipanti dell'elenco abbinati a un telefono nella lezione di oggi, creandola nel registro se manca senza toccare chi non era collegato.
+- **Nuova edizione di un corso**: dalla scheda cliente **Nuova edizione** crea una scheda nuova con anagrafica, partecipanti con nuovi codici e percorso di misura, senza registro, quiz, compiti, consegne, casella e attestati. Nuovo modulo `corsi.js`.
+- **Conferma di presenza della prossima lezione dall'app Allievo**: il kit porta gli appuntamenti futuri e la home dell'app Allievo mostra la prossima lezione con «Confermo la presenza» e «Chiedo di rinviare»; la risposta viaggia cifrata nella casella (coda offline) e il tutor la applica dall'agenda o dalla casella, con le pill «Confermato» e «Chiede di rinviare». Nuovo modulo `conferme.js`.
+- **Lettura ad alta voce passo per passo**: nelle guide ogni passo ha `data-passo` e «Leggi questo passo»; «Leggi un passo alla volta» evidenzia il passo attivo (`.passo-attivo`), si ferma a fine passo e c'è «Ferma la lettura».
+- Test automatici aggiornati (avvisi, banner versione, firme, aiuto, ripasso esteso, presenze dal quiz, nuova edizione, conferme, lettura a passi); cache aggiornata alla 1.22.0 in entrambe le app.
+
 ## 1.21.0 · 15 dicembre 2026
 
 - **Ripasso mirato dopo il quiz, per partecipante**: nella correzione di un quiz ricevuto dall'app Allievo (**Scambio con gli allievi**), sotto le risposte compare **Ripasso mirato per …**. Dalle sole risposte sbagliate propone le **lezioni collegate** e le **guide illustrate** di quelle lezioni (della 25), con i link per aprirle, e prepara un **messaggio pronto per l'allievo** con punteggio, saluto, lezioni e guide con i link all'app Allievo. Il tutor può **copiarlo** oppure **metterlo nel commento** della correzione. I collegamenti domanda→lezione sono solo quelli espliciti (tabella dedicata nel nuovo modulo `ripasso.js`, oppure campo `lezioni`/`lezione` sulla domanda): niente collegamenti inventati per livello o percorso.

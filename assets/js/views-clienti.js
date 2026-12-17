@@ -520,6 +520,7 @@
           (((c.partecipanti || []).length > 1 || c.tipo === "ente") ? '<a class="btn" href="#/chiudi-corso/' + c.id + '">' + I("layers") + "Chiudi il corso</a>" : "") +
           '<button class="btn" id="esportaDati" title="Scarica i dati di questo cliente in un file leggibile">' + I("download") + "Esporta dati</button>" +
           '<a class="btn" href="#/cliente/' + c.id + '/modifica">' + I("pen") + "Modifica</a>" +
+          '<button class="btn" type="button" id="nuovaEdizione" title="Crea una scheda nuova per la stessa persona o ente: anagrafica e partecipanti, senza registro né compiti">' + I("layers") + "Nuova edizione</button>" +
           '<a class="btn" href="#/casella/' + c.id + '">' + I("lock") + "Casella</a>" +
           (c.rustdesk ? '<a class="btn" href="rustdesk://' + E(String(c.rustdesk).replace(/\s+/g, "")) + '">' + I("screen") + "RustDesk</a>" : "") +
         "</div>" +
@@ -536,6 +537,13 @@
       if (!TD.conferma(TD.avvisoEsportazione(c))) return;
       TD.scarica(new Blob([JSON.stringify(TD.datiCliente(c), null, 2)], { type: "application/json" }), "dati-" + TD.nomeFile(TD.nomeCliente(c)) + "-" + TD.oggi() + ".json");
       TD.toast("Dati di " + TD.nomeCliente(c) + " esportati in un file.");
+    };
+    document.getElementById("nuovaEdizione").onclick = function () {
+      if (!TD.conferma("Creare una nuova edizione di " + TD.nomeCliente(c) + "? Vengono copiati anagrafica, partecipanti (con nuovi codici) e percorso di misura. Registro, quiz, compiti, consegne, casella e attestati restano solo nella scheda attuale.")) return;
+      const n = TD.creaNuovaEdizione(c);
+      if (!n) { TD.toast("Non riesco a creare la nuova edizione."); return; }
+      TD.toast("Nuova edizione creata: " + TD.nomeCliente(n) + ".");
+      TD.vai("#/cliente/" + n.id);
     };
     const body = document.getElementById("tabBody");
     ({ panoramica: panoramica, registro: registro, percorso: percorso, compiti: compiti, quiz: quiz, allievo: TD.tabAllievo, documenti: documenti }[tab] || panoramica)(body, c, q);
@@ -733,13 +741,21 @@
       (sessioni.length ? '<table class="table"><thead><tr><th>Data</th><th>Chi</th><th>Livello</th><th>Percorso</th><th>Risultato</th></tr></thead><tbody>' + sessioni.map(function (s) {
         if (s.aula) {
           const chi = s.voci.map(function (x) { return (x.nome || "Partecipante") + " " + (Number(x.perc) || 0) + "%"; }).join(" · ");
-          return "<tr><td>" + E(TD.dataIt(s.data)) + '</td><td><strong>Gruppo</strong><br><span class="muted text-small">' + E(chi) + "</span></td><td>Tutti</td><td>Aula</td><td><strong>" + s.perc + '%</strong><br><span class="muted text-small">media · ' + s.voci.length + (s.voci.length === 1 ? " partecipante" : " partecipanti") + "</span></td></tr>";
+          const sbag = []; s.voci.forEach(function (x) { (x.sbagliate || []).forEach(function (q) { sbag.push(q); }); });
+          return "<tr><td>" + E(TD.dataIt(s.data)) + '</td><td><strong>Gruppo</strong><br><span class="muted text-small">' + E(chi) + "</span></td><td>Tutti</td><td>Aula</td><td><strong>" + s.perc + '%</strong><br><span class="muted text-small">media · ' + s.voci.length + (s.voci.length === 1 ? " partecipante" : " partecipanti") + "</span>" + ripassoRiga(sbag) + "</td></tr>";
         }
         const x = s.voce;
         const percorso = x.dev === "aula" ? (x.individuale ? "Telefono" : "Aula") : (x.dev && x.dev !== "tutti" ? TD.percorso(x.dev).nome : "Tutti");
-        return "<tr><td>" + E(TD.dataIt(x.data)) + "</td><td>" + E(x.nome || "—") + "</td><td>" + (x.liv !== "" && x.liv != null ? TD.badgeLiv(Number(x.liv)) : "Tutti") + "</td><td>" + E(percorso) + "</td><td><strong>" + x.perc + "%</strong> (" + x.giuste + "/" + x.totale + ")</td></tr>";
+        return "<tr><td>" + E(TD.dataIt(x.data)) + "</td><td>" + E(x.nome || "—") + "</td><td>" + (x.liv !== "" && x.liv != null ? TD.badgeLiv(Number(x.liv)) : "Tutti") + "</td><td>" + E(percorso) + "</td><td><strong>" + x.perc + "%</strong> (" + x.giuste + "/" + x.totale + ")" + ripassoRiga(x.sbagliate) + "</td></tr>";
       }).join("") + "</tbody></table>" : '<p class="muted">Nessun quiz ancora.</p>') + "</section>";
     document.getElementById("fq").onclick = function () { TD.impostaClienteAttivo(c.id); };
+  }
+  /* ripasso mirato accanto al risultato: solo lezioni collegate, senza inventare nulla */
+  function ripassoRiga(sbagliate) {
+    if (!TD.ripasso || !TD.ripasso.lezioniDaSbagliate || !Array.isArray(sbagliate) || !sbagliate.length) return "";
+    const lez = TD.ripasso.lezioniDaSbagliate(sbagliate);
+    if (!lez.length) return "";
+    return '<br><span class="muted text-small">Ripasso: ' + lez.map(function (l) { return '<a href="#/lezione/' + E(l.id) + '">' + E(l.titolo) + "</a>"; }).join(" · ") + "</span>";
   }
 
   /* documenti del cliente */
